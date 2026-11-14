@@ -14,10 +14,10 @@
   },
   "decision": {
     "outcome": "accept-as",
-    "licence": "MIT",
-    "rationale": "REASON-001: Prefer MIT over Apache-2.0; src/mpsc/queue.rs is Dmitry Vyukov's MPSC queue, BSD-2-Clause-Views header kept in the source",
+    "licence": "Apache-2.0",
+    "rationale": "REASON-011: Prefer Apache-2.0 over MIT (patent grant); src/mpsc/queue.rs is Dmitry Vyukov's MPSC queue, BSD-2-Clause-Views header kept in the source",
     "decidedBy": "Blessia Blessini",
-    "date": "2026-10-28",
+    "date": "2026-11-14",
     "expires": null
   }
 }

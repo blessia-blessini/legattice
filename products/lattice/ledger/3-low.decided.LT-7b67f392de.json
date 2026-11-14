@@ -16,9 +16,9 @@
   "decision": {
     "outcome": "accept-as",
     "licence": "MIT",
-    "rationale": "REASON-001: Prefer MIT over Apache-2.0; LICENSE.txt: the crate is MIT; Apache-2.0 is the option for contributions",
+    "rationale": "REASON-008: Points to another component's licence; LICENSE.txt offers libm under MIT only; the Apache-2.0 text below it is what contributors agree to, not a choice offered to users",
     "decidedBy": "Blessia Blessini",
-    "date": "2026-10-28",
+    "date": "2026-11-14",
     "expires": null
   }
 }

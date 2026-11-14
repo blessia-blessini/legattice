@@ -15,10 +15,10 @@
   },
   "decision": {
     "outcome": "accept-as",
-    "licence": "MIT",
-    "rationale": "REASON-001: Prefer MIT over Apache-2.0; external/tslib is Microsoft's tslib helper bundled in the npm package; 0BSD asks nothing",
+    "licence": "Apache-2.0",
+    "rationale": "REASON-011: Prefer Apache-2.0 over MIT (patent grant); external/tslib is Microsoft's tslib helper bundled in the npm package; 0BSD asks nothing",
     "decidedBy": "Blessia Blessini",
-    "date": "2026-10-28",
+    "date": "2026-11-14",
     "expires": null
   }
 }

@@ -15,10 +15,10 @@
   },
   "decision": {
     "outcome": "accept-as",
-    "licence": "MIT",
-    "rationale": "REASON-001: Prefer MIT over Apache-2.0; as_dyn_error.rs taken from thiserror, dual licensed MIT and Apache-2.0",
+    "licence": "Apache-2.0",
+    "rationale": "REASON-011: Prefer Apache-2.0 over MIT (patent grant); as_dyn_error.rs taken from thiserror, dual licensed MIT and Apache-2.0; thiserror declares MIT OR Apache-2.0 and ships no NOTICE file",
     "decidedBy": "Blessia Blessini",
-    "date": "2026-10-28",
+    "date": "2026-11-14",
     "expires": null
   }
 }

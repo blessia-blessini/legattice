@@ -14,10 +14,10 @@
   },
   "decision": {
     "outcome": "accept-as",
-    "licence": "MIT",
-    "rationale": "REASON-001: Prefer MIT over Apache-2.0; src/unicode_tables are generated from Unicode data; LICENSE-UNICODE is the Unicode data licence",
+    "licence": "Apache-2.0",
+    "rationale": "REASON-011: Prefer Apache-2.0 over MIT (patent grant); src/unicode_tables are generated from Unicode data; LICENSE-UNICODE is the Unicode data licence",
     "decidedBy": "Blessia Blessini",
-    "date": "2026-10-28",
+    "date": "2026-11-14",
     "expires": null
   }
 }
