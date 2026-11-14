@@ -1,0 +1,23 @@
+{
+  "format": 1,
+  "id": "LT-638e15459a",
+  "key": "undeclared-licence|NPM:d3-geo|MIT",
+  "title": "d3-geo 3.1.2 (ISC) contains MIT in 1 place(s): licence file",
+  "evidence": {
+    "package": "NPM::d3-geo:3.1.2",
+    "declared": "ISC",
+    "hash": "674962d53d0421dd",
+    "count": 1,
+    "lines": [
+      "LICENSE:19-34 MIT"
+    ]
+  },
+  "decision": {
+    "outcome": "accept-as",
+    "licence": "MIT",
+    "rationale": "REASON-003: Bundled code under its own licence; GeographicLib (Charles Karney), the MIT part of its LICENSE; already in notices",
+    "decidedBy": "",
+    "date": "",
+    "expires": null
+  }
+}
