@@ -16,8 +16,8 @@
     "outcome": "accept-as",
     "licence": "MIT",
     "rationale": "REASON-003: Bundled code under its own licence; GeographicLib (Charles Karney), the MIT part of its LICENSE; already in notices",
-    "decidedBy": "",
-    "date": "",
+    "decidedBy": "Blessia Blessini",
+    "date": "2026-11-14",
     "expires": null
   }
 }

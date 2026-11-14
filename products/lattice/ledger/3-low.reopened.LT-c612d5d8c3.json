@@ -16,8 +16,8 @@
     "outcome": "accept-as",
     "licence": "Apache-2.0",
     "rationale": "REASON-011: Prefer Apache-2.0 over MIT (patent grant); LICENSE.spdx line 2 'DataLicense: CC0-1.0' licenses the SPDX file itself, not the code",
-    "decidedBy": "",
-    "date": "",
+    "decidedBy": "Blessia Blessini",
+    "date": "2026-11-14",
     "expires": null
   }
 }

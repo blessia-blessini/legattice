@@ -19,8 +19,8 @@
     "outcome": "accept-as",
     "licence": "MIT",
     "rationale": "REASON-003: Bundled code under its own licence; Babel's regenerator-runtime helper inlined in dist (Facebook, MIT); not yet in notices",
-    "decidedBy": "",
-    "date": "",
+    "decidedBy": "Blessia Blessini",
+    "date": "2026-11-14",
     "expires": null
   }
 }
