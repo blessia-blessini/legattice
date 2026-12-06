@@ -61,7 +61,7 @@
 //            [--ledger L] [--today YYYY-MM-DD]
 //            [--block-at none|high|medium|low]
 //            [--product-repository R] [--product-ref REF]
-//            [--legattice-commit SHA]
+//            [--legattice-commit SHA] [--ledger-commit SHA]
 //                                        D/topics.json + D/topics.md:
 //                                        what a person must decide,
 //                                        after the decisions in the
@@ -73,11 +73,29 @@
 //                                        D/notice-additions.json:
 //                                        what its decisions add to the
 //                                        product's notices (R and REF
-//                                        name what was scanned, SHA
-//                                        the Legattice that ran).
+//                                        name what was scanned, the
+//                                        SHAs the Legattice that ran
+//                                        and the ledger it read).
 //                                        Fails when undecided topics
 //                                        reach the block level (after
-//                                        writing).
+//                                        writing). Every file and the
+//                                        summary leave out why a topic
+//                                        was decided and who decided
+//                                        (publicView): the ledger may
+//                                        be private, the run public.
+//
+// Run where the ledger is, not in the scan workflow:
+//
+//   fill-drafts --drafts D --ledger L --out-dir O
+//                                        the drafts of a scan (its
+//                                        topics/drafts/) completed
+//                                        from ledger folder L: a
+//                                        reopened topic's draft gets
+//                                        its earlier decision in full,
+//                                        rationale included. Written
+//                                        to O, which may be L; a file
+//                                        already in O is kept, never
+//                                        overwritten.
 //
 // Analyzer and scanner results are D/<manager>/analyzer-result.json
 // and D/<manager>/scan-result.json, as `ort ... -o D/<manager>`
@@ -98,7 +116,8 @@ import {
     STORE_FORMAT, storeDescription,
 } from './store.mjs';
 import {
-    applyLedger, blockingTopics, checkLedger, draftEntry, draftFileName, emptyLedger, isDate, LedgerError, UNDECIDED,
+    applyLedger, blockingTopics, checkEntry, checkLedger, draftEntry, draftFileName, emptyLedger, fillDraft, isDate, isSigned,
+    LedgerError, publicView, UNDECIDED,
 } from '../ledger/ledger.mjs';
 import { noticeAdditions } from '../ledger/additions.mjs';
 import { renderTopics } from '../ledger/report.mjs';
@@ -442,7 +461,9 @@ function commandTopics(values, { env, log, today }) {
     const results = readManagers(values.managers).map((manager) =>
         readJson(path.join(values['scanner-dir'], manager, 'scan-result.json')));
     const { counts, topics, items } = openTopics(results);
-    const report = { format: FORMAT, counts, ...applyLedger(topics, ledger, day) };
+    // From here on only the public view: the private fields of the
+    // decisions never reach a file, the summary or the log.
+    const report = { format: FORMAT, counts, ...publicView(applyLedger(topics, ledger, day)) };
 
     const outDir = values['out-dir'];
     writeJson(path.join(outDir, 'topics.json'), report);
@@ -476,10 +497,11 @@ function commandTopics(values, { env, log, today }) {
 //**************************************************************
 /**
  * What notice-additions.json was made from: the product repository and
- * ref, the Legattice commit that ran (options), the day, and on GitHub
- * Actions the run. Unknown parts are null. The commit is an option, not
- * GITHUB_SHA: called from a product's workflow, GITHUB_SHA is the
- * product's commit.
+ * ref, the Legattice commit that ran and the commit of the ledger it read
+ * (options), the day, and on GitHub Actions the run. Unknown parts are
+ * null. The commits are options, not GITHUB_SHA: called from a product's
+ * workflow, GITHUB_SHA is the product's commit. The ledger's repository
+ * is not named: it may be private, and its name with it.
  */
 function additionsSource(values, env, day) {
     const server = env.GITHUB_SERVER_URL;
@@ -488,6 +510,7 @@ function additionsSource(values, env, day) {
         product: { repository: values['product-repository'] ?? null, ref: values['product-ref'] ?? null },
         date: day,
         legattice: values['legattice-commit'] ?? null,
+        ledger: values['ledger-commit'] ?? null,
         run: server && repo && env.GITHUB_RUN_ID ? `${server}/${repo}/actions/runs/${env.GITHUB_RUN_ID}` : null,
     };
 }
@@ -527,6 +550,53 @@ function readLedger(dir, log) {
 // readLedger END **********************************************
 
 
+//**************************************************************
+// commandFillDrafts
+//**************************************************************
+/**
+ * Completes a scan's drafts from the ledger (fillDraft) and writes them
+ * to --out-dir. Each draft must be a sound, unsigned ledger file; all are
+ * checked before the first is written, so a bad one leaves nothing
+ * half done. A file of the same name already in --out-dir is kept: it
+ * may hold work.
+ */
+function commandFillDrafts(values, log) {
+    requireOptions(values, ['drafts', 'ledger', 'out-dir']);
+    const draftsDir = values.drafts;
+    if (!fs.existsSync(draftsDir)) throw new UsageError(`${draftsDir} does not exist: give the drafts/ folder of a scan's topics`);
+    if (!fs.existsSync(values.ledger)) throw new UsageError(`${values.ledger} does not exist: give the ledger folder`);
+    const ledger = readLedger(values.ledger, log);
+    const drafts = fs.readdirSync(draftsDir).filter((name) => name.endsWith('.json')).sort().map((fileName) => {
+        let draft;
+        try {
+            draft = readJson(path.join(draftsDir, fileName));
+        } catch (e) {
+            throw new UsageError(`${fileName}: not readable JSON (${e.message})`);
+        }
+        const problems = checkEntry(draft, fileName);
+        if (isSigned(draft?.decision)) problems.push('signed: a scan writes unsigned drafts only');
+        if (problems.length) throw new UsageError(`${fileName}: ${problems.join('; ')}`);
+        return { fileName, draft };
+    });
+    const outDir = values['out-dir'];
+    const counts = { filled: 0, unchanged: 0, kept: 0 };
+    for (const { fileName, draft } of drafts) {
+        const target = path.join(outDir, fileName);
+        if (fs.existsSync(target)) {
+            log(`kept ${target}: already there`);
+            counts.kept += 1;
+            continue;
+        }
+        const filled = fillDraft(draft, ledger);
+        writeJson(target, filled);
+        counts[filled === draft ? 'unchanged' : 'filled'] += 1;
+    }
+    log(`fill-drafts: ${counts.filled} completed from the ledger, ${counts.unchanged} without an earlier decision,`
+        + ` ${counts.kept} kept (already in ${outDir})`);
+}
+// commandFillDrafts END ***************************************
+
+
 const OPTIONS = {
     out: { type: 'string' },
     manager: { type: 'string' },
@@ -546,6 +616,8 @@ const OPTIONS = {
     'product-repository': { type: 'string' },
     'product-ref': { type: 'string' },
     'legattice-commit': { type: 'string' },
+    'ledger-commit': { type: 'string' },
+    drafts: { type: 'string' },
     'store-status': { type: 'string' },
     find: { type: 'string' },
     'store-dir': { type: 'string' },
@@ -591,6 +663,7 @@ export async function main(argv, {
         case 'store-find': return commandStoreFind(values, { env, log, github });
         case 'store-use': return commandStoreUse(values, { env, log, now });
         case 'store-meta': return commandStoreMeta(values, { env, now });
+        case 'fill-drafts': return commandFillDrafts(values, log);
         default: throw new UsageError(`unknown command: ${command ?? '(none)'} -- see the head of ${path.basename(fileURLToPath(import.meta.url))}`);
     }
 }

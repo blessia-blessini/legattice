@@ -20,7 +20,7 @@ decide. The merge job of **Scan (ORT)** lists them after every scan — in its j
 its own code, and ScanCode misreads the usual AGPL header ("version 3 … or any later version") as
 AGPL-3.0-only — a topic that reopened with every release, since the evidence hash holds the version.
 Licences found in its code that it does not declare are only counted ("not checked" in the report),
-after the excludes in `products/<product>/ort.yml`. **Accepted limit:** third-party code copied into
+after the excludes in the product's `ort.yml` (in its ledger repository). **Accepted limit:** third-party code copied into
 the product's own tree (a file under another licence pasted into `src/`) is no longer raised here.
 
 ## What is not a topic — only counted

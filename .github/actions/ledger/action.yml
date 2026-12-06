@@ -1,0 +1,109 @@
+# LEGAL NOTE:
+# LEGATTICE (tm) - FOSS scans and the ledger of what they leave open
+# Copyright (C) 2026 Owner of blessini.com (a.k.a Blessia)
+# email: blessia AT blessini.com
+#
+# GNU AFFERO GENERAL PUBLIC LICENSE V3 NOTICE:
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU Affero General Public License as
+# published by the Free Software Foundation, either version 3 of the
+# License, or (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU Affero General Public License for more details.
+#
+# You should have received a copy of the GNU Affero General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+#
+# See LICENSE file in GitHub root folder of the repository.
+# END OF NOTE
+
+################################################################
+# LEDGER CHECKOUT
+#   The product's ledger and ORT repository configuration live in
+#   a repository of the product's own, which may be private
+#   (docs/ledger.md). Its name and a read-only SSH deploy key come
+#   in as secrets, so a public run's log shows neither: GitHub
+#   masks secret values as ***. Checked out at its default branch,
+#   so a re-run after a decision reads the new ledger.
+#
+#   Without a repository the ledger and configuration are read from
+#   Legattice's own checkout, as before the move.
+#
+#   Outputs: root   -- the folder the ledger and configuration paths
+#                      are relative to
+#            commit -- the commit of that folder, recorded with the
+#                      results (notice-additions.json source.ledger)
+################################################################
+name: Ledger checkout
+description: Check out the product's ledger repository (may be private), or use Legattice's own checkout
+
+inputs:
+  repository:
+    description: 'The ledger repository, owner/name (pass a secret); empty: use Legattice''s own checkout'
+    required: false
+    default: ''
+  ssh-key:
+    description: 'Read-only SSH deploy key of the ledger repository (pass a secret)'
+    required: false
+    default: ''
+  path:
+    description: 'Folder to check the ledger repository out into'
+    required: false
+    default: 'ledger-repo'
+  legattice-path:
+    description: 'Folder of Legattice''s own checkout (the root without a ledger repository)'
+    required: false
+    default: 'legattice'
+
+outputs:
+  root:
+    description: 'Folder the ledger and repository configuration paths are relative to'
+    value: ${{ steps.root.outputs.root }}
+  commit:
+    description: 'Commit of that folder'
+    value: ${{ steps.root.outputs.commit }}
+
+runs:
+  using: composite
+  steps:
+  # A repository without a key would fail inside the checkout with "not
+  # found"; this says what is missing. Secrets do not reach runs from forks.
+  - name: Check the ledger secrets
+    shell: bash
+    env:
+      LEDGER_REPOSITORY: ${{ inputs.repository }}
+      LEDGER_KEY: ${{ inputs.ssh-key }}
+    run: |
+      set -euo pipefail
+      if [ -n "$LEDGER_REPOSITORY" ] && [ -z "$LEDGER_KEY" ]; then
+        echo "::error::a ledger repository is set but no deploy key: pass the secret ledger_key (docs/ledger.md)"
+        exit 1
+      fi
+
+  - name: Check out the ledger repository
+    if: inputs.repository != ''
+    uses: actions/checkout@v6
+    with:
+      repository: ${{ inputs.repository }}
+      ssh-key: ${{ inputs.ssh-key }}
+      path: ${{ inputs.path }}
+      persist-credentials: false
+
+  - name: Ledger root
+    id: root
+    shell: bash
+    env:
+      LEDGER_REPOSITORY: ${{ inputs.repository }}
+      LEDGER_PATH: ${{ inputs.path }}
+      LEGATTICE_PATH: ${{ inputs.legattice-path }}
+    run: |
+      set -euo pipefail
+      root="$LEGATTICE_PATH"
+      [ -n "$LEDGER_REPOSITORY" ] && root="$LEDGER_PATH"
+      echo "root=$root" >> "$GITHUB_OUTPUT"
+      echo "commit=$(git -C "$root" rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      echo "ledger and repository configuration from: $root"

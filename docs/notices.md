@@ -34,6 +34,7 @@ Never an addition: open or reopened topics (decide them first), a package that d
     "product": { "repository": "blessia-blessini/lattice", "ref": "v0.3.50" },
     "date": "2026-10-28",
     "legattice": "<commit of Legattice that ran>",
+    "ledger": "<commit of the ledger repository it read>",
     "run": "https://github.com/blessia-blessini/legattice/actions/runs/..."
   },
   "additions": [
@@ -41,7 +42,7 @@ Never an addition: open or reopened topics (decide them first), a package that d
       "topic": "LT-071c796ae5",
       "package": { "id": "Crate::rav1e:0.8.1", "ecosystem": "cargo", "name": "rav1e", "version": "0.8.1" },
       "licences": ["ISC"],
-      "decision": { "outcome": "accept-as", "licence": "ISC", "rationale": "REASON-003: ...", "decidedBy": "...", "date": "2026-10-28" },
+      "decision": { "outcome": "accept-as", "licence": "ISC", "date": "2026-10-28" },
       "files": [
         { "path": "src/ext/x86/x86inc.asm", "sha1": "…", "lines": [[11, 21]] }
       ],
@@ -54,6 +55,8 @@ Never an addition: open or reopened topics (decide them first), a package that d
 | Field | What |
 |---|---|
 | `source.legattice` | the Legattice commit that ran (`--legattice-commit`; the workflow passes the commit it checked out). Never `GITHUB_SHA`: in a run called from the product, that is the product's commit |
+| `source.ledger` | the commit of the ledger it read (`--ledger-commit`): which decisions made the file. Only the commit: the ledger repository may be private, and its name with it |
+| `decision` | outcome, licence and date of the decision. Not its rationale, not who decided: the file is public wherever the product is, the ledger may not be ([ledger.md](ledger.md)) |
 | `package.ecosystem` | `cargo` or `npm` (other ORT package types: the type in lower case) |
 | `licences` | SPDX ids the decision adds, sorted |
 | `files` | every code or licence file the topic was found in: path inside the package, the SHA-1 of the file as scanned (`null` if ORT did not record one), and the line ranges of the finding |

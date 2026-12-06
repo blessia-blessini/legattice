@@ -78,8 +78,12 @@ describe('renderTopics', () => {
             .map((h) => md.indexOf(h));
         assert.ok(order.every((at, i) => at >= 0 && (i === 0 || at > order[i - 1])), md);
         assert.match(md, new RegExp(`\\| ${MERMAID.id} \\| high \\| .*\\| evidence changed: NPM::mermaid:11\\.17\\.1 -> NPM::mermaid:11\\.17\\.2`));
-        assert.match(md, new RegExp(`\\| ${CSSPARSER.id} \\| .* \\| comply, A\\. Reviewer, 2026-10-20 \\|`));
-        assert.match(md, new RegExp(`\\| ${OLD.id} \\| .* \\| accept-as MIT, A\\. Reviewer, 2026-10-20 \\|`));
+        assert.match(md, new RegExp(`\\| ${CSSPARSER.id} \\| .* \\| comply, 2026-10-20 \\|`));
+        assert.match(md, new RegExp(`\\| ${OLD.id} \\| .* \\| accept-as MIT, 2026-10-20 \\|`));
+    });
+
+    it('never names who decided nor why, even when given the ledger\'s full decisions', () => {
+        assert.doesNotMatch(report(), /A\. Reviewer|Why\./);
     });
 
     it('cuts each section at the limit, pointing to the file', () => {

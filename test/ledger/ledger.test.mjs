@@ -25,8 +25,8 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import {
-    applyLedger, blockingTopics, checkEntry, checkLedger, draftEntry, draftFileName, evidenceOf, isDate, LedgerError,
-    OUTCOMES,
+    applyLedger, blockingTopics, checkEntry, checkLedger, draftEntry, draftFileName, evidenceOf, fillDraft, isDate,
+    LedgerError, OUTCOMES, PRIVATE_DECISION_FIELDS, publicDecision, publicView,
 } from '../../src/ledger/ledger.mjs';
 import { itemTopics, MAX_EVIDENCE } from '../../src/topics/topics.mjs';
 
@@ -242,6 +242,58 @@ describe('draftEntry', () => {
         const again = draftEntry({ ...KHROMA, decision: decided(KHROMA, { outcome: 'accept-as', licence: 'MIT' }).decision });
         assert.deepEqual([again.decision.outcome, again.decision.licence, again.decision.decidedBy, again.decision.date],
             ['accept-as', 'MIT', '', '']);
+    });
+
+    it('drafts a reopened topic from the public view without its rationale, still a sound draft', () => {
+        const changed = { ...KHROMA, evidenceHash: 'newer-evidence' };
+        const [reopened] = publicView(applyLedger([changed], ledgerOf(decided(KHROMA, { outcome: 'accept-as', licence: 'MIT' })),
+            '2026-10-27')).topics;
+        const draft = draftEntry(reopened);
+        assert.deepEqual(draft.decision, { outcome: 'accept-as', licence: 'MIT', rationale: '', decidedBy: '', date: '', expires: null });
+        assert.deepEqual(checkEntry(draft, `${draft.id}.json`), []);
+    });
+});
+
+describe('publicDecision and publicView', () => {
+    it('names rationale and decidedBy as the private fields', () => {
+        assert.deepEqual([...PRIVATE_DECISION_FIELDS], ['rationale', 'decidedBy']);
+    });
+
+    it('leaves out the private fields and keeps the rest; null stays null', () => {
+        const { decision } = decided(KHROMA, { outcome: 'accept-as', licence: 'MIT', expires: '2027-01-01' });
+        assert.deepEqual(publicDecision(decision), { outcome: 'accept-as', licence: 'MIT', date: '2026-10-27', expires: '2027-01-01' });
+        assert.equal(decision.rationale, 'Reason in words.'); // the ledger's own entry is not changed
+        assert.equal(publicDecision(null), null);
+    });
+
+    it('covers the decisions of every topic and of every gone entry, signed or not', () => {
+        const gone = topicsOf('NPM::left:1.0.0', 'MPL-2.0')[0];
+        const draft = { ...draftEntry(CSSPARSER), decision: { ...draftEntry(CSSPARSER).decision, rationale: 'half written' } };
+        const applied = applyLedger([KHROMA, DBUS], { ...ledgerOf(decided(DBUS), decided(gone)), drafts: new Map([[draft.key, draft]]) },
+            '2026-10-27');
+        const view = publicView(applied);
+        const text = JSON.stringify(view);
+        assert.doesNotMatch(text, /Reason in words|A\. Reviewer|half written|rationale|decidedBy/);
+        assert.equal(view.topics.find((t) => t.key === DBUS.key).status, 'closed');
+        assert.deepEqual(view.gone.map((g) => g.id).sort(), [CSSPARSER.id, gone.id].sort());
+        assert.deepEqual(view.statusCounts, applied.statusCounts);
+    });
+});
+
+describe('fillDraft', () => {
+    it('gives a reopened draft its earlier decision in full, unsigned', () => {
+        const ledger = ledgerOf(decided(KHROMA, { outcome: 'accept-as', licence: 'MIT' }));
+        const draft = draftEntry({ ...KHROMA, decision: { outcome: 'accept-as', licence: 'MIT' } }); // as a public run writes it
+        const filled = fillDraft(draft, ledger);
+        assert.deepEqual(filled.decision,
+            { outcome: 'accept-as', licence: 'MIT', rationale: 'Reason in words.', decidedBy: '', date: '', expires: null });
+        assert.deepEqual([filled.id, filled.evidence], [draft.id, draft.evidence]);
+        assert.deepEqual(checkEntry(filled, `${filled.id}.json`), []);
+    });
+
+    it('returns a draft without an earlier decision unchanged', () => {
+        const draft = draftEntry(CSSPARSER);
+        assert.equal(fillDraft(draft, ledgerOf(decided(KHROMA))), draft);
     });
 });
 

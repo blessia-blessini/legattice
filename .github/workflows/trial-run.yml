@@ -62,9 +62,9 @@ on:
         required: true
         default: 'Cargo,NPM'
       repository_config:
-        description: 'ORT repository configuration in this repo (what is not shipped); empty for none'
+        description: 'ORT repository configuration (what is not shipped) in the ledger repository; empty for none'
         required: false
-        default: 'products/lattice/ort.yml'
+        default: 'ort.yml'
       scan:
         description: 'Also run ScanCode over every package (slow)'
         type: boolean
@@ -121,12 +121,21 @@ jobs:
         path: product
         persist-credentials: false
 
-    # Legattice itself, for the product's repository configuration.
+    # Legattice itself, for the ledger checkout below.
     - name: 101. Check out Legattice
       uses: actions/checkout@v6
       with:
         path: legattice
         persist-credentials: false
+
+    # The product's repository configuration lives in its ledger
+    # repository, which may be private (.github/actions/ledger).
+    - name: 102. Check out the ledger
+      id: ledger
+      uses: ./legattice/.github/actions/ledger
+      with:
+        repository: ${{ secrets.LEGATTICE_LEDGER_REPOSITORY }}
+        ssh-key: ${{ secrets.LEGATTICE_LEDGER_KEY }}
 
     ################################################################
     # 110 / ORT configuration. skipExcluded: what the repository
@@ -141,6 +150,7 @@ jobs:
       env:
         MANAGER: ${{ matrix.manager }}
         REPOSITORY_CONFIG: ${{ inputs.repository_config }}
+        LEDGER_ROOT: ${{ steps.ledger.outputs.root }}
       run: |
         set -euo pipefail
         [[ "$MANAGER" =~ ^[A-Za-z0-9]+$ ]] || { echo "::error::bad package manager name"; exit 1; }
@@ -179,8 +189,8 @@ jobs:
         cat out/config.yml
         repo_config_arg=""
         if [ -n "$REPOSITORY_CONFIG" ]; then
-          test -f "legattice/$REPOSITORY_CONFIG" || { echo "::error::legattice/$REPOSITORY_CONFIG not found"; exit 1; }
-          cp "legattice/$REPOSITORY_CONFIG" out/repository-config.yml
+          test -f "$LEDGER_ROOT/$REPOSITORY_CONFIG" || { echo "::error::$LEDGER_ROOT/$REPOSITORY_CONFIG not found"; exit 1; }
+          cp "$LEDGER_ROOT/$REPOSITORY_CONFIG" out/repository-config.yml
           repo_config_arg="--repository-configuration-file /work/out/repository-config.yml"
           cat out/repository-config.yml
         fi

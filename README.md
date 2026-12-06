@@ -24,6 +24,25 @@ adds the part around them: the product definition, the ledger of decisions, and 
 > licence decisions stay with a qualified person.
 
 
+## Secrets to set
+
+A product's ledger lives in a repository of its own, which may be private
+([the ledger repository](docs/ledger.md#the-ledger-repository)). The scan reads it with a read-only
+deploy key. Nothing else needs setting up: no GitHub environments, no repository variables.
+
+| Repository | What to set | Why |
+| :--- | :--- | :--- |
+| the **ledger repository** | a **deploy key**, read-only (the public half of the key pair) | lets the scan read the ledger and `ort.yml`, and nothing else |
+| the **product** (calling the scan from its build) | secret `LEGATTICE_LEDGER_REPOSITORY` — the ledger repository, `owner/name` | passed to `scan.yml` as `ledger_repository`; a secret so a public log shows `***` |
+| the **product** | secret `LEGATTICE_LEDGER_KEY` — the private half of the deploy key | passed to `scan.yml` as `ledger_key` |
+| **Legattice** (only to run **Scan (ORT)** or **Trial run** by hand) | the same two secrets, `LEGATTICE_LEDGER_REPOSITORY` and `LEGATTICE_LEDGER_KEY` | read directly by those workflows |
+
+The product may name its two secrets as it likes; it maps them onto `ledger_repository` and
+`ledger_key` in its call ([how](docs/scan.md#called-from-a-products-build)). Without them the scan
+reads the ledger and `ort.yml` from Legattice itself. The commands to create the key are in
+[docs/ledger.md](docs/ledger.md#the-ledger-repository).
+
+
 ## LICENSING
 
 Legattice is dual-licensed. Its copyright holder, Blessia Blessini, offers it under your choice of:

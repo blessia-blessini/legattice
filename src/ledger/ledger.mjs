@@ -23,9 +23,9 @@
 
 //**************************************************************
 // The ledger: one file per decided topic, written by a person,
-// products/<product>/ledger/[<label>.]<topic id>.json. The only
-// place a human writes; everything else is computed
-// (docs/ledger.md).
+// <ledger folder>/[<label>.]<topic id>.json -- in a repository of
+// the product's own, which may be private. The only place a human
+// writes; everything else is computed (docs/ledger.md).
 //
 // A decision holds for the evidence it was made on. Each topic
 // of a scan gets a status:
@@ -71,6 +71,17 @@ const FILE_NAME_RE = /^(?:[A-Za-z0-9._-]+\.)?(LT-[0-9a-f]{10})\.json$/;
 const ENTRY_FIELDS = ['format', 'id', 'key', 'title', 'evidence', 'decision'];
 const EVIDENCE_FIELDS = ['package', 'declared', 'hash', 'count', 'lines'];
 const DECISION_FIELDS = ['outcome', 'licence', 'rationale', 'decidedBy', 'date', 'expires'];
+
+/**
+ * The fields of a decision that stay in the ledger: why it was decided and
+ * who decided. The ledger can be private while a scan's outputs are public
+ * (a public product's CI); every output a scan writes leaves them out
+ * (publicView), so the ledger is the only place they are.
+ */
+export const PRIVATE_DECISION_FIELDS = Object.freeze(['rationale', 'decidedBy']);
+
+/** An empty decision, as a draft starts. */
+const BLANK_DECISION = Object.freeze({ outcome: '', licence: '', rationale: '', decidedBy: '', date: '', expires: null });
 
 const isText = (v) => typeof v === 'string' && v.trim() !== '';
 const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -296,26 +307,87 @@ export function applyLedger(topics, { decisions, drafts }, today) {
 
 
 //**************************************************************
+// publicDecision
+//**************************************************************
+/** A decision without its private fields (PRIVATE_DECISION_FIELDS); null stays null. */
+export function publicDecision(decision) {
+    if (!decision) return decision;
+    const out = { ...decision };
+    for (const field of PRIVATE_DECISION_FIELDS) delete out[field];
+    return out;
+}
+// publicDecision END ******************************************
+
+
+//**************************************************************
+// publicView
+//**************************************************************
+/**
+ * The result of applyLedger as a scan may publish it: every decision of
+ * its topics and of `gone` without the private fields. Everything a scan
+ * writes is made from this, so none of them can carry those fields.
+ */
+export function publicView({ topics, gone, statusCounts }) {
+    return {
+        topics: topics.map((t) => ({ ...t, decision: publicDecision(t.decision) })),
+        gone: gone.map((g) => ({ ...g, decision: publicDecision(g.decision) })),
+        statusCounts,
+    };
+}
+// publicView END **********************************************
+
+
+//**************************************************************
+// startingPoint
+//**************************************************************
+/**
+ * The decision a draft starts from: the earlier one without decidedBy
+ * and date, so it counts only when a person signs it again; blank when
+ * there is none.
+ */
+function startingPoint(earlier) {
+    return earlier ? { ...BLANK_DECISION, ...earlier, decidedBy: '', date: '' } : { ...BLANK_DECISION };
+}
+// startingPoint END *******************************************
+
+
+//**************************************************************
 // draftEntry
 //**************************************************************
 /**
  * A ledger file to fill in for an undecided topic. A reopened topic
- * keeps its earlier decision as a starting point, but without
- * decidedBy and date: it counts only when a person signs it again.
+ * keeps its earlier decision as a starting point (startingPoint) --
+ * as far as the scan has it: from publicView, without rationale.
+ * fillDraft completes it from the ledger.
  */
 export function draftEntry(topic) {
-    const blank = { outcome: '', licence: '', rationale: '', decidedBy: '', date: '', expires: null };
-    const decision = topic.decision ? { ...blank, ...topic.decision, decidedBy: '', date: '' } : blank;
     return {
         format: LEDGER_FORMAT,
         id: topic.id,
         key: topic.key,
         title: topic.title,
         evidence: evidenceOf(topic),
-        decision,
+        decision: startingPoint(topic.decision),
     };
 }
 // draftEntry END **********************************************
+
+
+//**************************************************************
+// fillDraft
+//**************************************************************
+/**
+ * A draft from a scan (draftEntry), its starting point completed from
+ * the ledger ({ decisions } from checkLedger): with the full earlier
+ * decision, rationale included, when the ledger has one for its topic;
+ * otherwise the draft unchanged. Run where the ledger is, never in a
+ * public run: the result carries the private fields.
+ */
+export function fillDraft(draft, { decisions }) {
+    const earlier = decisions.get(draft.key);
+    return earlier ? { ...draft, decision: startingPoint(earlier.decision) } : draft;
+}
+// fillDraft END ***********************************************
 
 
 //**************************************************************

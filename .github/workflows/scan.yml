@@ -37,6 +37,14 @@
 #              ledger (docs/ledger.md), writes the reports
 #   How it works, in plain words: docs/scan.md.
 #
+#   The ledger and the ORT repository configuration come from the
+#   product's ledger repository, which may be private: its name and a
+#   read-only deploy key are secrets (ledger_repository, ledger_key;
+#   run here: LEGATTICE_LEDGER_REPOSITORY, LEGATTICE_LEDGER_KEY), so a
+#   public run's log shows neither (.github/actions/ledger). Without
+#   them both are read from this repository. No output carries why a
+#   topic was decided or who decided: those stay in the ledger.
+#
 #   Earlier results come from the "ort-store" artifact of the newest
 #   clean scan of the same repository, from any branch or tag
 #   (src/scan/store.mjs). When none can be used, the broker warns and
@@ -66,9 +74,9 @@ on:
         required: true
         default: 'v0.3.50'
       repository_config:
-        description: 'ORT repository configuration in this repo (what is not shipped); empty for none'
+        description: 'ORT repository configuration (what is not shipped) in the ledger repository; empty for none'
         required: false
-        default: 'products/lattice/ort.yml'
+        default: 'ort.yml'
       package_managers:
         description: 'Empty: let ORT find them. Or a comma-separated list, e.g. Cargo,NPM'
         required: false
@@ -86,17 +94,26 @@ on:
         type: boolean
         default: false
       ledger:
-        description: 'Folder of decisions in this repo (docs/ledger.md); empty for none'
+        description: 'Folder of decisions in the ledger repository (docs/ledger.md); empty for none'
         required: false
-        default: 'products/lattice/ledger'
+        default: 'ledger'
       block_at:
         description: 'Fail when undecided topics reach this severity (the reports are still written)'
         type: choice
         options: [none, high, medium, low]
         default: none
   # Called from a product's own build (Lattice's release build, docs/scan.md):
-  # the same inputs; the results are an artifact of the calling run.
+  # the same inputs; the results are an artifact of the calling run. The
+  # defaults of repository_config and ledger are paths in this repository,
+  # for a caller that passes no ledger repository yet.
   workflow_call:
+    secrets:
+      ledger_repository:
+        description: 'The ledger repository, owner/name; a secret, so a public log shows ***. None: the ledger is read from Legattice'
+        required: false
+      ledger_key:
+        description: 'Read-only SSH deploy key of the ledger repository'
+        required: false
     inputs:
       repository: { type: string, required: true }
       ref: { type: string, required: true }
@@ -160,10 +177,19 @@ jobs:
       with:
         node-version: ${{ env.NODE_VERSION }}
 
+    # For the repository configuration (step 110).
+    - name: 103. Check out the ledger
+      id: ledger
+      uses: ./legattice/.github/actions/ledger
+      with:
+        repository: ${{ secrets.ledger_repository || secrets.LEGATTICE_LEDGER_REPOSITORY }}
+        ssh-key: ${{ secrets.ledger_key || secrets.LEGATTICE_LEDGER_KEY }}
+
     - name: 110. Prepare ORT
       shell: bash
       env:
         REPOSITORY_CONFIG: ${{ inputs.repository_config }}
+        LEDGER_ROOT: ${{ steps.ledger.outputs.root }}
         SHARDS: ${{ inputs.shards }}
       run: |
         set -euo pipefail
@@ -173,8 +199,8 @@ jobs:
         node legattice/src/scan/cli.mjs config --out out/config.yml
         repo_config_arg=""
         if [ -n "$REPOSITORY_CONFIG" ]; then
-          test -f "legattice/$REPOSITORY_CONFIG" || { echo "::error::legattice/$REPOSITORY_CONFIG not found"; exit 1; }
-          cp "legattice/$REPOSITORY_CONFIG" out/repository-config.yml
+          test -f "$LEDGER_ROOT/$REPOSITORY_CONFIG" || { echo "::error::$LEDGER_ROOT/$REPOSITORY_CONFIG not found"; exit 1; }
+          cp "$LEDGER_ROOT/$REPOSITORY_CONFIG" out/repository-config.yml
           repo_config_arg="--repository-configuration-file /work/out/repository-config.yml"
           cat out/repository-config.yml
         fi
@@ -397,6 +423,16 @@ jobs:
       with:
         node-version: ${{ env.NODE_VERSION }}
 
+    # For the decisions (step 138). A re-run of this job checks it out
+    # again, so it reads decisions made since.
+    - name: 102. Check out the ledger
+      id: ledger
+      if: inputs.scan
+      uses: ./legattice/.github/actions/ledger
+      with:
+        repository: ${{ secrets.ledger_repository || secrets.LEGATTICE_LEDGER_REPOSITORY }}
+        ssh-key: ${{ secrets.ledger_key || secrets.LEGATTICE_LEDGER_KEY }}
+
     - name: 110. Get the plan
       uses: actions/download-artifact@v8
       with:
@@ -494,19 +530,23 @@ jobs:
     # the job summary and in out/topics/ (drafts/: a file to fill in per
     # undecided topic). With a ledger, also out/topics/notice-additions.json:
     # what its decisions add to the product's notices (docs/notices.md).
-    # Fails at block_at after writing them all.
+    # None of it says why a topic was decided or who decided: the run's
+    # outputs may be public, the ledger private. Fails at block_at after
+    # writing them all.
     - name: 138. List the open topics
       if: inputs.scan
       shell: bash
       env:
         LEDGER: ${{ inputs.ledger }}
+        LEDGER_ROOT: ${{ steps.ledger.outputs.root }}
+        LEDGER_COMMIT: ${{ steps.ledger.outputs.commit }}
         BLOCK_AT: ${{ inputs.block_at }}
         PRODUCT_REPOSITORY: ${{ inputs.repository }}
         PRODUCT_REF: ${{ inputs.ref }}
       run: |
         set -euo pipefail
         ledger_arg=()
-        [ -n "$LEDGER" ] && ledger_arg=(--ledger "legattice/$LEDGER")
+        [ -n "$LEDGER" ] && ledger_arg=(--ledger "$LEDGER_ROOT/$LEDGER" --ledger-commit "$LEDGER_COMMIT")
         node legattice/src/scan/cli.mjs topics --scanner-dir out/scanner --managers out/managers.txt \
           --out-dir out/topics "${ledger_arg[@]}" --block-at "$BLOCK_AT" \
           --product-repository "$PRODUCT_REPOSITORY" --product-ref "$PRODUCT_REF" \

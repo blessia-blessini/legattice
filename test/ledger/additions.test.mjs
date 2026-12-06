@@ -105,7 +105,9 @@ describe('noticeAdditions', () => {
         assert.deepEqual(demo.package, { id: 'Crate::demo:1.0.0', ecosystem: 'cargo', name: 'demo', version: '1.0.0' });
         assert.deepEqual(demo.licences, ['ISC']);
         assert.deepEqual(demo.copyrights, ['Copyright (c) x264 project']);
-        assert.deepEqual(demo.decision, { outcome: 'accept-as', licence: 'ISC', rationale: 'R', decidedBy: 'A. Reviewer', date: '2026-10-28' });
+        // Not the rationale, not who decided: the ledger may be private.
+        assert.deepEqual(demo.decision, { outcome: 'accept-as', licence: 'ISC', date: '2026-10-28' });
+        assert.doesNotMatch(JSON.stringify(out), /A\. Reviewer|"R"/);
         assert.deepEqual(scoped.package, { id: 'NPM:@scope:pkg:2.0.0', ecosystem: 'npm', name: '@scope/pkg', version: '2.0.0' });
     });
 

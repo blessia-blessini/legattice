@@ -1,16 +1,59 @@
 # The ledger
 
 The scan lists **open topics**: findings a person has to decide ([topics.md](topics.md)). The
-ledger is where those decisions are written down — one file per decided topic, in
-`products/<product>/ledger/`, committed to Git like any other change. It is the only place a person
-writes; everything else is computed from the scan and the ledger.
+ledger is where those decisions are written down — one file per decided topic, in the `ledger/`
+folder of the product's **ledger repository**, committed to Git like any other change. It is the
+only place a person writes; everything else is computed from the scan and the ledger.
 
 *Legattice records decisions; it does not make them. A decision is a person's, and not legal advice
 from this tool.*
 
+## The ledger repository
+
+Each product has a repository of its own for its ledger, next to its ORT repository configuration:
+
+```text
+ledger/          the decisions, one file per topic
+ort.yml          what the product does not ship (the scan's repository_config)
+```
+
+It can be **private** while the product and its scan are public. Why a topic was decided and who
+decided are the part worth keeping private; the scan's outputs never carry them (below).
+
+The scan reads the repository with a **read-only SSH deploy key**. Its name and the key are passed as
+secrets, so a public run's log shows `***` for both:
+
+| Where the scan runs | Secrets |
+|---|---|
+| called from the product's workflow | `ledger_repository` (owner/name) and `ledger_key` (the private half of the deploy key), passed by the caller |
+| started here (**Actions → Scan (ORT)**) | repository secrets `LEGATTICE_LEDGER_REPOSITORY` and `LEGATTICE_LEDGER_KEY` |
+
+Create the key once and give the private half only to the secrets, never to anyone:
+
+```powershell
+ssh-keygen -t ed25519 -N "" -C "ledger read" -f $env:TEMP\ledger_ro
+gh repo deploy-key add $env:TEMP\ledger_ro.pub -R <owner>/<ledger repository> -t "scan (read-only)"
+Get-Content -Raw $env:TEMP\ledger_ro | gh secret set LEGATTICE_LEDGER_KEY -R <owner>/<repository>
+Remove-Item $env:TEMP\ledger_ro, $env:TEMP\ledger_ro.pub
+```
+
+Without `--allow-write` the key can only read: a leaked key can read the ledger, never change a
+decision. Write access stays with the people who decide. Without a ledger repository the scan reads
+the `ledger` and `repository_config` paths from Legattice's own checkout, as before ledgers moved
+out. A manual run's defaults (`ledger`, `ort.yml`) are paths in the ledger repository: started here
+without `LEGATTICE_LEDGER_REPOSITORY`, give the paths in Legattice instead (`products/<product>/…`,
+while a product's files are still there), or the run stops at "Prepare ORT".
+
+### What a scan publishes
+
+The scan's outputs — `topics.json`, `topics.md`, the job summary, `notice-additions.json` and the
+drafts — leave out `rationale` and `decidedBy` (`PRIVATE_DECISION_FIELDS` in `src/ledger/ledger.mjs`).
+They keep the outcome, the licence and the dates: the outcome is what the product's notices carry
+anyway. A decided topic, its package and its findings stay visible; they come from public packages.
+
 ## A decision
 
-`products/lattice/ledger/2-medium.decided.LT-c95612b6e3.json`:
+`ledger/2-medium.decided.LT-c95612b6e3.json`:
 
 ```json
 {
@@ -64,8 +107,17 @@ decision. The khroma file above is an example of the format, not a decision.
 
 1. Run the scan (**Actions → Scan (ORT)**). The merge job's summary lists the topics; the results
    artifact holds `topics/drafts/`: one file to fill in for every topic still to decide (names below).
-2. Copy drafts to `products/<product>/ledger/` with their names as they are. One at a time, or all
-   of them at once to work through: a draft counts only once it is **signed** (below).
+2. Download the drafts and complete them from the ledger, in a clone of the ledger repository:
+
+   ```powershell
+   gh run download <run id> -R <owner>/<repository> -n ort-<ORT version>-results -D $env:TEMP\scan
+   node <legattice>/src/scan/cli.mjs fill-drafts --drafts $env:TEMP\scan\topics\drafts --ledger ledger --out-dir ledger
+   ```
+
+   `fill-drafts` gives the draft of a reopened topic its earlier decision in full, `rationale`
+   included, which the public run left out. It writes each draft into `ledger/` with its name as it
+   is, and keeps a file of the same name already there. Copying drafts by hand works too; a reopened
+   one then starts without its earlier rationale. A draft counts only once it is **signed** (below).
 3. Fill in `decision`, then sign it: `decidedBy` and `date`. Rename the label in the middle of the
    file name to `decided` (below). Commit. A decision can go through a pull request so a second
    person sees it before it counts.
@@ -113,7 +165,7 @@ you sign the new one, delete the old and give the new one the `decided` label �
 two unsigned ones) for one topic are refused, naming both.
 
 A product may keep a list of reason codes for its rationales next to its ledger, for example
-`products/lattice/ledger/reasons.md`; the scan reads only the `.json` files in the folder.
+`ledger/reasons.md` in its ledger repository; the scan reads only the `.json` files in the folder.
 
 ## Statuses
 
@@ -133,6 +185,8 @@ its licence, and only a person can say it did not.
 
 The draft of a reopened topic carries the earlier decision as a starting point, but without
 `decidedBy` and `date` — unsigned: it counts again only when a person has looked and signs it again.
+From the scan it carries only the outcome and the licence; `fill-drafts` adds the earlier rationale
+from the ledger.
 
 A decision or draft whose topic the scan no longer finds is listed under **decisions not found** — the
 component left the product, or the scan did not cover it (for example, a run limited to one package
@@ -169,7 +223,8 @@ library. The cost: JSON has no comments, so everything worth saying goes into `r
 
 `src/ledger/ledger.mjs` (checks, statuses, drafts, blocking), `src/ledger/report.mjs` (the Markdown
 report), `src/ledger/additions.mjs` (notice additions); the `topics` command in `src/scan/cli.mjs`
-reads the folder and writes the files.
+reads the folder and writes the files, the `fill-drafts` command completes drafts where the ledger
+is. `.github/actions/ledger` checks out the ledger repository for the workflows.
 
 ## Not yet
 

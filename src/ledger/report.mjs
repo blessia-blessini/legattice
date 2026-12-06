@@ -32,9 +32,12 @@ import { SEVERITIES } from '../topics/licence-classes.mjs';
 /** Markdown table cell: one line, no pipes. */
 const cell = (text) => String(text).replace(/\s+/g, ' ').replace(/\|/g, '\\|');
 
-/** "accept-as MIT, A. Reviewer, 2026-10-27"; a draft is not a decision. */
+/**
+ * "accept-as MIT, 2026-10-27"; a draft is not a decision. Not who
+ * decided: the report can be public, the ledger private.
+ */
 const decisionText = (d, signed = true) => (signed
-    ? [`${d.outcome}${d.licence ? ` ${d.licence}` : ''}`, d.decidedBy, d.date].join(', ')
+    ? [`${d.outcome}${d.licence ? ` ${d.licence}` : ''}`, d.date].join(', ')
     : 'unsigned draft');
 
 /** The topic id, marked when an unsigned draft for it is in the ledger. */

@@ -135,8 +135,18 @@ foss-scan:
   with:
     repository: blessia-blessini/lattice
     ref: ${{ github.sha }}
+    repository_config: ort.yml   # paths in the ledger repository
+    ledger: ledger
     block_at: medium
+  secrets:
+    ledger_repository: ${{ secrets.LEGATTICE_LEDGER_REPOSITORY }}   # owner/name, masked in the log
+    ledger_key: ${{ secrets.LEGATTICE_LEDGER_KEY }}                 # read-only deploy key
 ```
+
+The ledger and the repository configuration come from the product's ledger repository, which may be
+private ([ledger.md](ledger.md#the-ledger-repository)). Without the two secrets both are read from
+Legattice itself, at the paths given (by default `products/lattice/…`, for callers that pass no
+ledger repository yet).
 
 **The caller must grant `actions: read`.** A called workflow cannot have more permissions than its
 caller; GitHub does not start it otherwise.
@@ -149,8 +159,9 @@ ledger and use **Re-run failed jobs** on the calling run.
 
 Differences from a run started here:
 
-- **Legattice's code and ledger come from `main` as it is when each job starts** — a re-run reads the
-  decisions made in between. (Run here, it is the commit the run was started on.)
+- **Legattice's code comes from `main` as it is when each job starts.** (Run here, it is the commit
+  the run was started on.) **The ledger comes from its repository's default branch**, checked out
+  when each job starts, so a re-run reads the decisions made in between.
 - **The store is the caller's**: the `ort-store` artifact belongs to the calling run, so a product's
   first call finds none and scans everything (with 16 shards for Lattice, about 170 minutes of
   scanning spread over them). Each later call takes up the store of the one before, also across

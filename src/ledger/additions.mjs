@@ -122,12 +122,14 @@ export function noticeAdditions(items, topics, source = {}) {
         const paths = new Set(files.map((f) => f.path));
         const copyrights = [...new Set(item.copyrights.filter((c) => paths.has(c.path)).map((c) => c.statement))].sort(byText);
         const { type, name, version } = splitId(item.id);
-        const { outcome, licence, rationale, decidedBy, date } = topic.decision;
+        // Not the rationale, not who decided: those stay in the ledger,
+        // which may be private (PRIVATE_DECISION_FIELDS).
+        const { outcome, licence, date } = topic.decision;
         additions.push({
             topic: topic.id,
             package: { id: item.id, ecosystem: ECOSYSTEMS[type] ?? type.toLowerCase(), name, version },
             licences,
-            decision: { outcome, licence: licence || null, rationale, decidedBy, date },
+            decision: { outcome, licence: licence || null, date },
             files,
             copyrights,
         });

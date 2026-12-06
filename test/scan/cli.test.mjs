@@ -238,7 +238,7 @@ describe('scan workflow steps', () => {
         assert.deepEqual(read(at('topics-2', 'notice-additions.json')), {
             format: 1,
             source: { product: { repository: 'owner/product', ref: 'v1' }, date: '2026-10-28', legattice: 'abc123',
-                run: 'https://github.com/owner/legattice/actions/runs/42' },
+                ledger: null, run: 'https://github.com/owner/legattice/actions/runs/42' },
             additions: [],
         });
         assert.equal(fs.existsSync(at('topics', 'notice-additions.json')), false); // no ledger, no additions
@@ -274,13 +274,74 @@ describe('scan workflow steps', () => {
         assert.equal(read(at('topics-4', 'topics.json')).statusCounts.open, 5);
     });
 
+    it('topics: no output says why a topic was decided or who decided, not even the draft of a reopened topic', async () => {
+        const { topics } = read(at('topics', 'topics.json'));
+        const [kept, moved] = topics;
+        const signed = (t) => {
+            const entry = read(at('topics', 'drafts', `2-medium.open.${t.id}.json`));
+            return { ...entry, decision: { ...entry.decision, outcome: 'accept-as', licence: 'MIT',
+                rationale: 'PRIVATE-RATIONALE', decidedBy: 'PRIVATE-PERSON', date: '2026-10-27' } };
+        };
+        write(at('private-ledger', `${kept.id}.json`), signed(kept));
+        const stale = signed(moved); // decided on older evidence: reopens
+        write(at('private-ledger', `${moved.id}.json`), { ...stale, evidence: { ...stale.evidence, hash: 'older-evidence' } });
+        const env = { GITHUB_STEP_SUMMARY: at('private-summary.md') };
+        const logged = [];
+        await main(['topics', '--scanner-dir', at('scanner'), '--managers', at('managers.txt'), '--out-dir', at('topics-6'),
+            '--ledger', at('private-ledger'), '--today', '2026-10-28', '--ledger-commit', 'def456'],
+        { log: (l) => logged.push(l), env });
+
+        const written = fs.readdirSync(at('topics-6'), { recursive: true })
+            .map((name) => at('topics-6', name)).filter((file) => fs.statSync(file).isFile());
+        for (const text of [...written.map((file) => fs.readFileSync(file, 'utf8')), fs.readFileSync(env.GITHUB_STEP_SUMMARY, 'utf8'),
+            logged.join('\n')]) {
+            assert.doesNotMatch(text, /PRIVATE-/);
+        }
+        const report = read(at('topics-6', 'topics.json'));
+        assert.deepEqual([kept, moved].map((t) => report.topics.find((r) => r.id === t.id).status), ['closed', 'reopened']);
+        // The draft keeps what may be public: the outcome and the licence.
+        assert.deepEqual(read(at('topics-6', 'drafts', `2-medium.reopened.${moved.id}.json`)).decision,
+            { outcome: 'accept-as', licence: 'MIT', rationale: '', decidedBy: '', date: '', expires: null });
+        assert.equal(read(at('topics-6', 'notice-additions.json')).source.ledger, 'def456');
+    });
+
+    it('fill-drafts: completes a reopened draft from the ledger and keeps a file already there', async () => {
+        const drafts = at('topics-6', 'drafts');
+        const names = fs.readdirSync(drafts).sort();
+        const reopened = names.find((n) => n.includes('.reopened.'));
+        const other = names.find((n) => n.includes('.open.'));
+        write(at('filled', other), 'work in progress');
+        const logged = [];
+        await main(['fill-drafts', '--drafts', drafts, '--ledger', at('private-ledger'), '--out-dir', at('filled')],
+            { ...quiet, log: (l) => logged.push(l) });
+        assert.deepEqual(read(at('filled', reopened)).decision,
+            { outcome: 'accept-as', licence: 'MIT', rationale: 'PRIVATE-RATIONALE', decidedBy: '', date: '', expires: null });
+        assert.equal(fs.readFileSync(at('filled', other), 'utf8'), 'work in progress');
+        assert.deepEqual(fs.readdirSync(at('filled')).sort(), names);
+        assert.ok(logged.includes(`fill-drafts: 1 completed from the ledger, ${names.length - 2} without an earlier decision,`
+            + ` 1 kept (already in ${at('filled')})`), logged.join('\n'));
+    });
+
+    it('fill-drafts: refuses signed files among the drafts and writes nothing, not even the sound drafts before them', async () => {
+        fs.cpSync(at('topics-6', 'drafts'), at('mixed-drafts'), { recursive: true }); // "2-medium..." sorts first
+        const [signedName] = fs.readdirSync(at('private-ledger'));
+        fs.copyFileSync(at('private-ledger', signedName), at('mixed-drafts', signedName));
+        await assert.rejects(
+            main(['fill-drafts', '--drafts', at('mixed-drafts'), '--ledger', at('private-ledger'), '--out-dir', at('filled-2')], quiet),
+            (e) => e instanceof UsageError && /signed: a scan writes unsigned drafts only/.test(e.message));
+        assert.equal(fs.existsSync(at('filled-2')), false);
+    });
+
     it('rejects unknown commands, options and bad numbers as usage errors', async () => {
         for (const argv of [[], ['frobnicate'], ['config', '--bogus', 'x'], ['config'],
             ['plan', '--analyzer-dir', 'a', '--managers', 'm', '--max-shards', 'many', '--out', 'o'],
             ['shard', '--plan', 'p', '--index', '0', '--analyzer-dir', 'a', '--out-dir', 'o'],
             ['config', '--out', 'x', 'extra'],
             ['topics', '--scanner-dir', 's', '--managers', 'm', '--out-dir', 'o', '--block-at', 'urgent'],
-            ['topics', '--scanner-dir', 's', '--managers', 'm', '--out-dir', 'o', '--today', '28.10.2026']]) {
+            ['topics', '--scanner-dir', 's', '--managers', 'm', '--out-dir', 'o', '--today', '28.10.2026'],
+            ['fill-drafts', '--drafts', 'd', '--ledger', 'l'],
+            ['fill-drafts', '--drafts', at('no-drafts-here'), '--ledger', at('private-ledger'), '--out-dir', at('filled-3')],
+            ['fill-drafts', '--drafts', at('topics-6', 'drafts'), '--ledger', at('no-ledger-here'), '--out-dir', at('filled-3')]]) {
             await assert.rejects(main(argv, quiet), UsageError, argv.join(' '));
         }
     });
