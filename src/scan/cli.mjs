@@ -669,7 +669,8 @@ function findLedger(legatticeDir) {
     const found = fs.readdirSync(workspace, { withFileTypes: true })
         .filter((e) => e.isDirectory() && path.join(workspace, e.name) !== legatticeDir)
         .map((e) => path.join(workspace, e.name))
-        .filter((dir) => fs.existsSync(path.join(dir, 'ort.yml')) && fs.statSync(path.join(dir, 'ledger'), { throwIfNoEntry: false })?.isDirectory());
+        .filter((dir) => fs.statSync(path.join(dir, 'ort.yml'), { throwIfNoEntry: false })?.isFile()
+            && fs.statSync(path.join(dir, 'ledger'), { throwIfNoEntry: false })?.isDirectory());
     if (found.length !== 1) {
         throw new UsageError(`${found.length ? `${found.length} ledger repositories` : 'no ledger repository'} next to`
             + ` ${legatticeDir}${found.length ? ` (${found.map((d) => path.basename(d)).join(', ')})` : ''}: give --ledger <folder>`);
