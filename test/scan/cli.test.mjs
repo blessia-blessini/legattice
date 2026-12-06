@@ -332,6 +332,72 @@ describe('scan workflow steps', () => {
         assert.equal(fs.existsSync(at('filled-2')), false);
     });
 
+    it('topics: with something to decide, the summary ends with the cheat sheet for this run; locally it has none', async () => {
+        const run = (env, out) => main(['topics', '--scanner-dir', at('scanner'), '--managers', at('managers.txt'),
+            '--out-dir', at(out), '--ledger', at('private-ledger'), '--today', '2026-10-28'], { ...quiet, env });
+        const env = { GITHUB_STEP_SUMMARY: at('cheat-summary.md'), GITHUB_RUN_ID: '4242', GITHUB_REPOSITORY: 'owner/product' };
+        await run(env, 'topics-7');
+        const summary = fs.readFileSync(env.GITHUB_STEP_SUMMARY, 'utf8');
+        assert.match(summary, /### What to do now — cheat sheet/);
+        assert.match(summary, /node legattice\/src\/scan\/cli\.mjs drafts --run 4242 --repository owner\/product/);
+        assert.match(summary, /gh run rerun 4242 --failed -R owner\/product/);
+        await run({ GITHUB_STEP_SUMMARY: at('cheat-summary-local.md') }, 'topics-8');
+        assert.doesNotMatch(fs.readFileSync(at('cheat-summary-local.md'), 'utf8'), /cheat sheet/);
+    });
+
+    // A workspace as a person has it: Legattice and the ledger repository side by side.
+    const workspace = (name, ledgers) => {
+        fs.mkdirSync(at(name, 'legattice'), { recursive: true });
+        for (const ledger of ledgers) {
+            fs.cpSync(at('private-ledger'), at(name, ledger, 'ledger'), { recursive: true });
+            write(at(name, ledger, 'ort.yml'), 'excludes: {}\n');
+        }
+        fs.mkdirSync(at(name, 'some-other-repo'), { recursive: true });
+        return at(name, 'legattice');
+    };
+    /** Stands in for gh: puts the drafts of topics-6 where gh would. */
+    const fakeDownload = (seen) => async ({ run, repository, dir }) => {
+        seen.push({ run, repository, dir });
+        fs.cpSync(at('topics-6', 'drafts'), path.join(dir, 'ort-97.2.0-results', 'topics', 'drafts'), { recursive: true });
+    };
+
+    it('drafts: downloads the run\'s drafts and fills them into the ledger it finds next to Legattice, then says what next', async () => {
+        const legatticeDir = workspace('ws-1', ['product-ledger']);
+        const seen = [];
+        const logged = [];
+        await main(['drafts', '--run', '4242', '--repository', 'owner/product'],
+            { ...quiet, log: (l) => logged.push(l), download: fakeDownload(seen), legatticeDir });
+        assert.deepEqual(seen.map(({ run, repository }) => [run, repository]), [['4242', 'owner/product']]);
+        assert.equal(fs.existsSync(seen[0].dir), false); // the download is removed again
+        const ledger = at('ws-1', 'product-ledger', 'ledger');
+        const reopened = fs.readdirSync(ledger).find((n) => n.includes('.reopened.'));
+        assert.equal(read(path.join(ledger, reopened)).decision.rationale, 'PRIVATE-RATIONALE');
+        assert.equal(fs.readdirSync(ledger).length, 2 + fs.readdirSync(at('topics-6', 'drafts')).length);
+        const text = logged.join('\n');
+        assert.match(text, new RegExp(`New in ${ledger.replace(/\\/g, '\\\\')}:\\n {2}\\S+\\.json`));
+        assert.match(text, /gh run rerun 4242 --failed -R owner\/product/);
+    });
+
+    it('drafts: with two ledger repositories next to Legattice it asks for --ledger, and takes the one given', async () => {
+        const legatticeDir = workspace('ws-2', ['a-ledger', 'b-ledger']);
+        const argv = ['drafts', '--run', '4242', '--repository', 'owner/product'];
+        await assert.rejects(main(argv, { ...quiet, download: fakeDownload([]), legatticeDir }),
+            (e) => e instanceof UsageError && /2 ledger repositories .*\(a-ledger, b-ledger\): give --ledger/.test(e.message));
+        await main([...argv, '--ledger', at('ws-2', 'b-ledger', 'ledger')], { ...quiet, download: fakeDownload([]), legatticeDir });
+        assert.ok(fs.readdirSync(at('ws-2', 'b-ledger', 'ledger')).length > 2);
+        assert.equal(fs.readdirSync(at('ws-2', 'a-ledger', 'ledger')).length, 2);
+    });
+
+    it('drafts: refuses a bad run id or repository before downloading anything', async () => {
+        const seen = [];
+        for (const argv of [['--run', '42x', '--repository', 'owner/product'], ['--run', '42', '--repository', 'product'],
+            ['--run', '42']]) {
+            await assert.rejects(main(['drafts', ...argv], { ...quiet, download: fakeDownload(seen), legatticeDir: at('ws-1', 'legattice') }),
+                UsageError, argv.join(' '));
+        }
+        assert.equal(seen.length, 0);
+    });
+
     it('rejects unknown commands, options and bad numbers as usage errors', async () => {
         for (const argv of [[], ['frobnicate'], ['config', '--bogus', 'x'], ['config'],
             ['plan', '--analyzer-dir', 'a', '--managers', 'm', '--max-shards', 'many', '--out', 'o'],

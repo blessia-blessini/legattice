@@ -86,6 +86,16 @@
 //
 // Run where the ledger is, not in the scan workflow:
 //
+//   drafts --run ID --repository OWNER/NAME [--ledger L]
+//                                        one step for a person: downloads
+//                                        the drafts of that run (gh, its
+//                                        ort-*-results artifact) and does
+//                                        fill-drafts into L, in place. L
+//                                        by default: the one folder next
+//                                        to this Legattice clone holding
+//                                        ledger/ and ort.yml. The scan's
+//                                        job summary prints this command
+//                                        with the values filled in.
 //   fill-drafts --drafts D --ledger L --out-dir O
 //                                        the drafts of a scan (its
 //                                        topics/drafts/) completed
@@ -102,7 +112,9 @@
 // writes them. Node 24 built-ins only.
 //**************************************************************
 
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -120,6 +132,7 @@ import {
     LedgerError, publicView, UNDECIDED,
 } from '../ledger/ledger.mjs';
 import { noticeAdditions } from '../ledger/additions.mjs';
+import { renderCheatSheet } from '../ledger/cheatsheet.mjs';
 import { renderTopics } from '../ledger/report.mjs';
 import { SEVERITIES } from '../topics/licence-classes.mjs';
 import { FORMAT, openTopics } from '../topics/topics.mjs';
@@ -479,7 +492,14 @@ function commandTopics(values, { env, log, today }) {
     for (const topic of report.topics.filter((t) => UNDECIDED.includes(t.status))) {
         writeJson(path.join(drafts, draftFileName(topic)), draftEntry(topic));
     }
-    const summary = renderTopics(report, { limit: SUMMARY_TOPIC_ROWS });
+    const undecided = report.topics.filter((t) => UNDECIDED.includes(t.status)).length;
+    const summary = [
+        renderTopics(report, { limit: SUMMARY_TOPIC_ROWS }),
+        // On GitHub Actions, with something to decide: the exact commands.
+        ...(undecided && isRepository(env.GITHUB_REPOSITORY) && /^[0-9]+$/.test(env.GITHUB_RUN_ID ?? '')
+            ? ['', ...renderCheatSheet({ run: env.GITHUB_RUN_ID, repository: env.GITHUB_REPOSITORY })]
+            : []),
+    ].join('\n');
     log(summary);
     appendGitHub(env, 'GITHUB_STEP_SUMMARY', summary + '\n');
 
@@ -562,10 +582,22 @@ function readLedger(dir, log) {
  */
 function commandFillDrafts(values, log) {
     requireOptions(values, ['drafts', 'ledger', 'out-dir']);
-    const draftsDir = values.drafts;
+    fillDraftsInto({ draftsDir: values.drafts, ledgerDir: values.ledger, outDir: values['out-dir'], log });
+}
+// commandFillDrafts END ***************************************
+
+
+//**************************************************************
+// fillDraftsInto
+//**************************************************************
+/**
+ * The work of fill-drafts (see commandFillDrafts). Returns the names of
+ * the files written.
+ */
+function fillDraftsInto({ draftsDir, ledgerDir, outDir, log }) {
     if (!fs.existsSync(draftsDir)) throw new UsageError(`${draftsDir} does not exist: give the drafts/ folder of a scan's topics`);
-    if (!fs.existsSync(values.ledger)) throw new UsageError(`${values.ledger} does not exist: give the ledger folder`);
-    const ledger = readLedger(values.ledger, log);
+    if (!fs.existsSync(ledgerDir)) throw new UsageError(`${ledgerDir} does not exist: give the ledger folder`);
+    const ledger = readLedger(ledgerDir, log);
     const drafts = fs.readdirSync(draftsDir).filter((name) => name.endsWith('.json')).sort().map((fileName) => {
         let draft;
         try {
@@ -578,8 +610,8 @@ function commandFillDrafts(values, log) {
         if (problems.length) throw new UsageError(`${fileName}: ${problems.join('; ')}`);
         return { fileName, draft };
     });
-    const outDir = values['out-dir'];
     const counts = { filled: 0, unchanged: 0, kept: 0 };
+    const written = [];
     for (const { fileName, draft } of drafts) {
         const target = path.join(outDir, fileName);
         if (fs.existsSync(target)) {
@@ -589,12 +621,103 @@ function commandFillDrafts(values, log) {
         }
         const filled = fillDraft(draft, ledger);
         writeJson(target, filled);
+        written.push(fileName);
         counts[filled === draft ? 'unchanged' : 'filled'] += 1;
     }
     log(`fill-drafts: ${counts.filled} completed from the ledger, ${counts.unchanged} without an earlier decision,`
         + ` ${counts.kept} kept (already in ${outDir})`);
+    return written;
 }
-// commandFillDrafts END ***************************************
+// fillDraftsInto END ******************************************
+
+
+/** Longest wait for `gh run download`: an artifact of ~10 MB takes seconds. */
+const DOWNLOAD_TIMEOUT_MS = 10 * 60 * 1000;
+
+/** The scan's results artifact, whatever ORT version made it. */
+const RESULTS_ARTIFACT_PATTERN = 'ort-*-results';
+
+
+//**************************************************************
+// ghDownload
+//**************************************************************
+/**
+ * Downloads the results artifact of run `run` of `repository` into
+ * `dir` with the GitHub CLI (gh, logged in). Throws a UsageError when gh
+ * is missing, fails or exceeds DOWNLOAD_TIMEOUT_MS.
+ */
+function ghDownload({ run, repository, dir }) {
+    const result = spawnSync('gh', ['run', 'download', run, '-R', repository, '-p', RESULTS_ARTIFACT_PATTERN, '-D', dir], {
+        stdio: 'inherit', timeout: DOWNLOAD_TIMEOUT_MS,
+    });
+    if (result.error) throw new UsageError(`gh run download failed: ${result.error.message} (is gh installed and logged in?)`);
+    if (result.status !== 0) throw new UsageError(`gh run download failed (exit ${result.status}): is ${run} a run of ${repository}?`);
+}
+// ghDownload END **********************************************
+
+
+//**************************************************************
+// findLedger
+//**************************************************************
+/**
+ * The ledger folder when none is given: the folders next to the
+ * Legattice clone (`legatticeDir`) that hold ledger/ and ort.yml -- a
+ * product's ledger repository. Exactly one must be found.
+ */
+function findLedger(legatticeDir) {
+    const workspace = path.dirname(legatticeDir);
+    const found = fs.readdirSync(workspace, { withFileTypes: true })
+        .filter((e) => e.isDirectory() && path.join(workspace, e.name) !== legatticeDir)
+        .map((e) => path.join(workspace, e.name))
+        .filter((dir) => fs.existsSync(path.join(dir, 'ort.yml')) && fs.statSync(path.join(dir, 'ledger'), { throwIfNoEntry: false })?.isDirectory());
+    if (found.length !== 1) {
+        throw new UsageError(`${found.length ? `${found.length} ledger repositories` : 'no ledger repository'} next to`
+            + ` ${legatticeDir}${found.length ? ` (${found.map((d) => path.basename(d)).join(', ')})` : ''}: give --ledger <folder>`);
+    }
+    return path.join(found[0], 'ledger');
+}
+// findLedger END **********************************************
+
+
+//**************************************************************
+// commandDrafts
+//**************************************************************
+/**
+ * One step for a person after a scan: downloads the drafts of run --run
+ * of --repository and completes them into the ledger (fillDraftsInto).
+ * The ledger is --ledger, or found next to this Legattice clone
+ * (findLedger). Ends with what to do next.
+ */
+async function commandDrafts(values, { log, download, legatticeDir }) {
+    requireOptions(values, ['run', 'repository']);
+    const { run, repository } = values;
+    if (!/^[0-9]+$/.test(run)) throw new UsageError(`--run must be a run id (digits), not ${run}`);
+    if (!isRepository(repository)) throw new UsageError(`--repository must be owner/name, not ${repository}`);
+    const ledgerDir = values.ledger ?? findLedger(legatticeDir);
+    if (!fs.existsSync(ledgerDir)) throw new UsageError(`${ledgerDir} does not exist: give the ledger folder`);
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'legattice-drafts-'));
+    try {
+        log(`downloading the drafts of run ${run} of ${repository} ...`);
+        await download({ run, repository, dir: tmp });
+        // gh puts each artifact matched by a pattern into a folder of its name.
+        const candidates = [tmp, ...fs.readdirSync(tmp).map((name) => path.join(tmp, name))]
+            .map((dir) => path.join(dir, 'topics', 'drafts')).filter((dir) => fs.existsSync(dir));
+        if (candidates.length !== 1) throw new UsageError(`run ${run} has ${candidates.length ? 'more than one' : 'no'} topics/drafts/ in its results`);
+        const written = fillDraftsInto({ draftsDir: candidates[0], ledgerDir, outDir: ledgerDir, log });
+        log([
+            '',
+            written.length ? `New in ${ledgerDir}:` : `Nothing new in ${ledgerDir}.`,
+            ...written.map((name) => `  ${name}`),
+            '',
+            'Next, in the ledger clone: check and sign each new file (decidedBy, date), rename .open./.reopened.',
+            'to .decided., delete the older .decided. file of the same topic, then git add ledger, commit, push.',
+            `Then re-run the stopped jobs: gh run rerun ${run} --failed -R ${repository}`,
+        ].join('\n'));
+    } finally {
+        fs.rmSync(tmp, { recursive: true, force: true });
+    }
+}
+// commandDrafts END *******************************************
 
 
 const OPTIONS = {
@@ -617,6 +740,8 @@ const OPTIONS = {
     'product-ref': { type: 'string' },
     'legattice-commit': { type: 'string' },
     'ledger-commit': { type: 'string' },
+    run: { type: 'string' },
+    repository: { type: 'string' },
     drafts: { type: 'string' },
     'store-status': { type: 'string' },
     find: { type: 'string' },
@@ -633,7 +758,9 @@ const OPTIONS = {
 /**
  * Runs one command. `deps` replaces the outside world in tests: env,
  * log, the size probe, today's date, the clock and the GitHub API
- * (`github`: route -> JSON; null: the real one, see githubApi).
+ * (`github`: route -> JSON; null: the real one, see githubApi), the
+ * artifact download (`download`, ghDownload) and where this Legattice
+ * clone is (`legatticeDir`, for findLedger).
  */
 export async function main(argv, {
     env = process.env,
@@ -642,6 +769,8 @@ export async function main(argv, {
     today = new Date().toISOString().slice(0, 10),
     now = () => new Date().toISOString(),
     github = null,
+    download = ghDownload,
+    legatticeDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..'),
 } = {}) {
     let parsed;
     try {
@@ -664,6 +793,7 @@ export async function main(argv, {
         case 'store-use': return commandStoreUse(values, { env, log, now });
         case 'store-meta': return commandStoreMeta(values, { env, now });
         case 'fill-drafts': return commandFillDrafts(values, log);
+        case 'drafts': return commandDrafts(values, { log, download, legatticeDir });
         default: throw new UsageError(`unknown command: ${command ?? '(none)'} -- see the head of ${path.basename(fileURLToPath(import.meta.url))}`);
     }
 }

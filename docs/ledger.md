@@ -105,23 +105,32 @@ decision. The khroma file above is an example of the format, not a decision.
 
 ## How a topic is closed
 
-1. Run the scan (**Actions → Scan (ORT)**). The merge job's summary lists the topics; the results
-   artifact holds `topics/drafts/`: one file to fill in for every topic still to decide (names below).
-2. Download the drafts and complete them from the ledger, in a clone of the ledger repository:
+**The scan's job summary ends with a cheat sheet** ("What to do now") whenever something is left to
+decide: the terminal, the folder and every command below with that run's values filled in, ready to
+copy. The steps:
+
+1. Run the scan (**Actions → Scan (ORT)**, or the product's build). The merge job's summary lists the
+   topics; the results artifact holds `topics/drafts/`: one file to fill in for every topic still to
+   decide (names below).
+2. Put the drafts into the ledger with **one command** — in PowerShell 7 (any terminal works), in
+   your workspace folder, the folder that holds your clones of `legattice` and of the ledger
+   repository side by side; it needs `node` and `gh` (logged in):
 
    ```powershell
-   gh run download <run id> -R <owner>/<repository> -n ort-<ORT version>-results -D $env:TEMP\scan
-   node <legattice>/src/scan/cli.mjs fill-drafts --drafts $env:TEMP\scan\topics\drafts --ledger ledger --out-dir ledger
+   node legattice/src/scan/cli.mjs drafts --run <run id> --repository <owner>/<repository the run belongs to>
    ```
 
-   `fill-drafts` gives the draft of a reopened topic its earlier decision in full, `rationale`
-   included, which the public run left out. It writes each draft into `ledger/` with its name as it
-   is, and keeps a file of the same name already there. Copying drafts by hand works too; a reopened
-   one then starts without its earlier rationale. A draft counts only once it is **signed** (below).
+   It downloads the run's drafts, gives the draft of a reopened topic its earlier decision in full,
+   `rationale` included (which the public run left out), and writes each into `ledger/` with its
+   name as it is — never over a file already there. It finds the ledger as the one folder next to
+   the Legattice clone that holds `ledger/` and `ort.yml`; with several, give `--ledger <folder>`.
+   (`fill-drafts` does the same for drafts already downloaded.) A draft counts only once it is
+   **signed** (below).
 3. Fill in `decision`, then sign it: `decidedBy` and `date`. Rename the label in the middle of the
-   file name to `decided` (below). Commit. A decision can go through a pull request so a second
-   person sees it before it counts.
-4. The next scan shows the topic as **closed**.
+   file name to `decided` (below), and delete the older `decided` file of a reopened topic. Commit
+   and push. A decision can go through a pull request so a second person sees it before it counts.
+4. Re-run the stopped jobs (`gh run rerun <run id> --failed -R <owner>/<repository>`); the scan
+   shows the topic as **closed**.
 
 ### Signed or not
 
@@ -223,7 +232,7 @@ library. The cost: JSON has no comments, so everything worth saying goes into `r
 
 `src/ledger/ledger.mjs` (checks, statuses, drafts, blocking), `src/ledger/report.mjs` (the Markdown
 report), `src/ledger/additions.mjs` (notice additions); the `topics` command in `src/scan/cli.mjs`
-reads the folder and writes the files, the `fill-drafts` command completes drafts where the ledger
+reads the folder and writes the files (and the cheat sheet, `src/ledger/cheatsheet.mjs`), the `drafts` and `fill-drafts` commands complete drafts where the ledger
 is. `.github/actions/ledger` checks out the ledger repository for the workflows.
 
 ## Not yet
