@@ -117,12 +117,12 @@ on:
     inputs:
       repository: { type: string, required: true }
       ref: { type: string, required: true }
-      repository_config: { type: string, required: false, default: 'products/lattice/ort.yml' }
+      repository_config: { type: string, required: false, default: 'ort.yml' }
       package_managers: { type: string, required: false, default: '' }
       shards: { type: string, required: false, default: '16' }
       scan: { type: boolean, required: false, default: true }
       fresh: { type: boolean, required: false, default: false }
-      ledger: { type: string, required: false, default: 'products/lattice/ledger' }
+      ledger: { type: string, required: false, default: 'ledger' }
       block_at: { type: string, required: false, default: 'none' }
     outputs:
       results_artifact:
@@ -552,7 +552,11 @@ jobs:
           --product-repository "$PRODUCT_REPOSITORY" --product-ref "$PRODUCT_REF" \
           --legattice-commit "$(git -C legattice rev-parse HEAD)"
 
-    # Also after a failed scan: then from the analyzer result.
+    # Also after a failed scan: then from the analyzer result. No notices:
+    # ORT's plain-text notices list the licences it *detected*, not those
+    # the ledger decided, and miss the texts a package does not ship (an
+    # MPL package's full licence). A product writes its notices with
+    # .github/actions/notices (docs/notices.md).
     - name: 140. Report
       if: success() || failure()
       shell: bash
@@ -564,7 +568,7 @@ jobs:
           [ -f "out/scanner/$manager/scan-result.json" ] && input="out/scanner/$manager/scan-result.json"
           echo "::group::Report $manager (from $input)"
           $ORT "$ORT_IMAGE" --info -c /work/out/config.yml \
-            report -i "/work/$input" -o "/work/out/report/$manager" -f CycloneDX,PlainTextTemplate,WebApp \
+            report -i "/work/$input" -o "/work/out/report/$manager" -f CycloneDX,WebApp \
             || { echo "::error::report of $manager failed"; failed=1; }
           echo "::endgroup::"
         done < out/managers.txt

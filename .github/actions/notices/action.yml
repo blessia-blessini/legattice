@@ -1,0 +1,91 @@
+# LEGAL NOTE:
+# LEGATTICE (tm) - FOSS scans and the ledger of what they leave open
+# Copyright (C) 2026 Owner of blessini.com (a.k.a Blessia)
+# email: blessia AT blessini.com
+#
+# GNU AFFERO GENERAL PUBLIC LICENSE V3 NOTICE:
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU Affero General Public License as
+# published by the Free Software Foundation, either version 3 of the
+# License, or (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU Affero General Public License for more details.
+#
+# You should have received a copy of the GNU Affero General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+#
+# See LICENSE file in GitHub root folder of the repository.
+# END OF NOTE
+
+################################################################
+# PRODUCT NOTICES
+#   A product's THIRD-PARTY-NOTICES.md and notices.json, made by
+#   Legattice's `notices` command (src/notices/, docs/notices.md)
+#   from the product's lock files, its settings file and the notice
+#   additions its ledger decided. The product names this action
+#   when it wants its notices; it never depends on Legattice:
+#
+#     - uses: actions/checkout@v6            # the product
+#     - uses: blessia-blessini/legattice/.github/actions/notices@main
+#       with:
+#         additions: results/topics/notice-additions.json   # optional
+#
+#   Needs, from the job: the product checked out at `product`;
+#   cargo on PATH for a Cargo product (`cargo metadata` downloads
+#   the crate sources it reads); for an npm product its packages
+#   installed (`npm ci --ignore-scripts`).
+################################################################
+name: Product notices
+description: Write (or check) a product's third-party notices with Legattice, from its lock files and its ledger's notice additions
+
+inputs:
+  product:
+    description: 'Folder of the product (its root)'
+    required: false
+    default: '.'
+  config:
+    description: 'Settings file, relative to the product; empty: foss/notices-config.json'
+    required: false
+    default: ''
+  additions:
+    description: 'A notice-additions.json other than the one the settings name (e.g. a scan''s fresh one); empty: the settings'' file'
+    required: false
+    default: ''
+  out-dir:
+    description: 'Folder to write under; empty: the product folder'
+    required: false
+    default: ''
+  check:
+    description: 'true: write nothing, fail when the product''s committed files differ'
+    required: false
+    default: 'false'
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Node
+      uses: actions/setup-node@v6
+      with:
+        node-version: '24'
+
+    - name: Notices
+      shell: bash
+      env:
+        CLI: ${{ github.action_path }}/../../../src/scan/cli.mjs
+        PRODUCT: ${{ inputs.product }}
+        CONFIG: ${{ inputs.config }}
+        ADDITIONS: ${{ inputs.additions }}
+        OUT_DIR: ${{ inputs.out-dir }}
+        CHECK: ${{ inputs.check }}
+      run: |
+        set -euo pipefail
+        args=(notices --product "$PRODUCT")
+        [ -n "$CONFIG" ] && args+=(--config "$CONFIG")
+        [ -n "$ADDITIONS" ] && args+=(--additions "$ADDITIONS")
+        [ -n "$OUT_DIR" ] && args+=(--out-dir "$OUT_DIR")
+        [ "$CHECK" = "true" ] && args+=(--check)
+        node "$CLI" "${args[@]}"

@@ -27,7 +27,7 @@ pieces that run side by side, up to 18 jobs at once.
       7. write down how long everything took (for the next guess)
       8. list the open topics: what a person must decide (docs/topics.md),
          after the decisions already made (docs/ledger.md)
-      9. write the reports: SBOM, notices, web page
+      9. write the reports: SBOM, web page (notices: docs/notices.md)
 ```
 
 **Nothing is assumed about the product.** The broker does not know beforehand whether it scans
@@ -144,9 +144,9 @@ foss-scan:
 ```
 
 The ledger and the repository configuration come from the product's ledger repository, which may be
-private ([ledger.md](ledger.md#the-ledger-repository)). Without the two secrets both are read from
-Legattice itself, at the paths given (by default `products/lattice/…`, for callers that pass no
-ledger repository yet).
+private ([ledger.md](ledger.md#the-ledger-repository)). The paths `ledger` and `repository_config`
+(by default `ledger` and `ort.yml`) are inside that repository. Without the two secrets both are read
+from Legattice's own checkout, at the paths given; Legattice holds no product's ledger any more.
 
 **The caller must grant `actions: read`.** A called workflow cannot have more permissions than its
 caller; GitHub does not start it otherwise.

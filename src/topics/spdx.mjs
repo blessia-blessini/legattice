@@ -82,8 +82,12 @@ export function isExpression(text) {
 //**************************************************************
 // parseStrict
 //**************************************************************
-/** The tree of a non-empty expression; throws when it does not parse. */
-function parseStrict(source) {
+/**
+ * The tree of a non-empty expression; throws when it does not parse.
+ * Exported for the notices (src/notices/expression.mjs), which must tell
+ * a malformed declared licence from a valid one.
+ */
+export function parseStrict(source) {
     const tokens = tokenize(source);
     let at = 0;
     const isOp = (t, op) => typeof t === 'string' && t.toUpperCase() === op;
