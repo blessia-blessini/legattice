@@ -82,8 +82,15 @@ describe('validateAdditions', () => {
         ['an inverted range', data(addition({ files: [{ path: 'a', sha1: sha1(''), lines: [[5, 2]] }] })), /"lines"/],
         ['line 0', data(addition({ files: [{ path: 'a', sha1: sha1(''), lines: [[0, 2]] }] })), /"lines"/],
         ['copyrights not a list', data(addition({ copyrights: 'x' })), /"copyrights"/],
+        ['two licences in one entry', data(addition({ licences: ['MIT OR ISC'] })), /"licences": "MIT OR ISC" is not a single licence/],
+        ['a malformed licence', data(addition({ licences: ['MIT WITH'] })), /"licences"/],
     ])('refuses %s', (_, bad, message) => {
         assert.throws(() => validateAdditions(bad), message);
+    });
+
+    it('writes each licence in the form every lookup uses, whatever the case or spacing of "with"', () => {
+        const file = validateAdditions(data(addition({ licences: ['LGPL-2.1-only  with LLVM-exception', ' ISC '] })));
+        assert.deepEqual(file.additions[0].licences, ['LGPL-2.1-only WITH LLVM-exception', 'ISC']);
     });
 });
 
@@ -159,6 +166,20 @@ describe('attachAdditions', () => {
         assert.deepEqual(attachAdditions([entry()], data(a), POLICY, { 'OFL-1.1': 'OFL text' }, readFont).problems, []);
     });
 
+    it('judges an added licence with an exception by the licence and its exception, and needs both texts', () => {
+        const key = 'GPL-2.0-only WITH LLVM-exception';
+        const policy = { ...POLICY, allowedExceptions: ['LLVM-exception'] };
+        const font = Buffer.from([0, 1]).toString('latin1');
+        const a = addition({ licences: [key], files: [{ path: 'a.bin', sha1: crypto.createHash('sha1').update(Buffer.from(font, 'latin1')).digest('hex'), lines: [[1, 1]] }] });
+        const read = (dir, rel) => (rel === 'a.bin' ? Buffer.from(font, 'latin1') : null);
+        // Denied GPL-2.0-only stays denied with an exception the policy allows.
+        assert.match(attachAdditions([entry()], data(a), policy, {}, read).problems.join('\n'), /GPL-2\.0-only WITH LLVM-exception is denied/);
+        const allowed = { ...policy, denied: [], allowed: [...policy.allowed, 'GPL-2.0-only'] };
+        assert.match(attachAdditions([entry()], data(a), allowed, { 'GPL-2.0-only': 'GPL' }, read).problems.join('\n'),
+            /no text for GPL-2\.0-only WITH LLVM-exception: .*add LLVM-exception\.txt to/);
+        assert.deepEqual(attachAdditions([entry()], data(a), allowed, { 'GPL-2.0-only': 'GPL', 'LLVM-exception': 'LLVM' }, read).problems, []);
+    });
+
     it('names only the ranges that could not be quoted when a file is partly quoted', () => {
         const long = `${HEADER}${'\n'.repeat(20)}${'x'.repeat(MAX_QUOTE_LINE_LENGTH + 1)}\n`;
         const a = addition({ files: [{ path: 'src/x86inc.asm', sha1: sha1(long), lines: [[3, 4], [26, 26]] }] });
@@ -196,6 +217,14 @@ describe('rendering additions', () => {
             '  - Not quoted (binary, minified or too long): x.map',
         ]);
         assert.deepEqual(added.map(([, ids]) => ids), [['ISC'], ['ISC (as found in the code)']]);
+    });
+
+    it('prints an added licence with an exception with both standard texts, as a declared one', () => {
+        const withExc = { ...a, licences: ['ISC WITH LLVM-exception'], quotes: [], unquoted: [] };
+        const added = [];
+        renderAddition(withExc, 'demo 1.0.0', { ...STANDARD, 'LLVM-exception': 'LLVM text' }, (body) => { added.push(body); return 'text-1'; });
+        assert.deepEqual(added, ['ISC standard text\n\n---- LLVM-exception ----\n\nLLVM text']);
+        assert.deepEqual(renderAddition(withExc, 'demo 1.0.0', STANDARD, () => assert.fail('no text without the exception\'s')).length, 2);
     });
 
     it('names only the Legattice commit in the introduction and counts added licences in the type summary', () => {

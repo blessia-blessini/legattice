@@ -52,11 +52,11 @@ import { fileURLToPath } from 'node:url';
 import { licenceClass } from '../topics/licence-classes.mjs';
 import { attachAdditions, loadAdditions } from './apply-additions.mjs';
 import { inventoryFromMetadata, runCargoMetadata } from './cargo-inventory.mjs';
-import { leafKey, parseExpression } from './expression.mjs';
+import { leafKey, parseExpression, splitLeafKey } from './expression.mjs';
 import { fallbackCopyright, findExhibitB, listLicenceFiles, selectTexts, shippedLicenceIds } from './licence-texts.mjs';
 import { enrichFromManifest, inventoryFromLockfile } from './npm-inventory.mjs';
 import { COPYLEFT_TYPES, evaluateComponent, licenceTypeMap, loadPolicy, obligationNote, unusedPolicyEntries } from './policy.mjs';
-import { licenceBody, renderNotices, textKey } from './render.mjs';
+import { additionText, licenceBody, renderNotices, textKey } from './render.mjs';
 
 export const CONFIG_FORMAT = 1;
 export const DATA_FORMAT = 1;
@@ -169,7 +169,7 @@ function mergeComponent(merged, component, label) {
 export function licenceTypes(policy, ids) {
     const types = licenceTypeMap(policy);
     for (const key of ids) {
-        const id = key.split(/\s+WITH\s+/i)[0];
+        const { id } = splitLeafKey(key);
         if (types[id]) continue;
         const cls = licenceClass(id);
         if (CLASS_TYPES.has(cls)) types[id] = cls;
@@ -278,7 +278,7 @@ export async function collect({ root, config, additionsFile, today, cargoMetadat
     const types = licenceTypes(policy, entries.flatMap(used));
     const warnings = [];
     for (const e of entries) {
-        const copyleft = used(e).some((key) => COPYLEFT_TYPES.includes(types[key.split(' WITH ')[0]]));
+        const copyleft = used(e).some((key) => COPYLEFT_TYPES.includes(types[splitLeafKey(key).id]));
         e.sourceOffer = copyleft ? e.component.sourceArchive ?? null : null;
         if (copyleft && !e.sourceOffer) {
             warnings.push(`${e.component.ecosystem}:${e.component.name}@${e.component.version}: copyleft licence, but no source location of exactly this version is known; give "sourceArchive" for it`);
@@ -348,7 +348,10 @@ export function noticesData(config, { entries, standardTexts, additions, warning
             noticeFiles: e.selection.notices.map((n) => ({ name: n.name, key: keyOf(n.text) })),
             additions: e.additions.map((a) => ({
                 topic: a.topic, licences: a.licences, copyrights: a.copyrights,
-                texts: a.licences.filter((id) => standardTexts[id]).map((id) => ({ id, key: keyOf(standardTexts[id]) })),
+                texts: a.licences.flatMap((id) => {
+                    const body = additionText(id, standardTexts);
+                    return body ? [{ id, key: keyOf(body) }] : [];
+                }),
                 quotes: a.quotes.map((q) => ({ files: q.files, key: keyOf(q.text) })),
                 unquoted: a.unquoted,
             })),

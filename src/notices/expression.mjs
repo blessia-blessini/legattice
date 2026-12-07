@@ -57,10 +57,7 @@ export const CATEGORY_RANK = Object.freeze({
  * nested nodes of the same type flattened ((A OR B) OR C == A OR B OR C).
  */
 function toNoticeTree(node) {
-    if (node.type === 'leaf') {
-        const [id, exception] = node.id.split(/\s+WITH\s+/i);
-        return { type: 'license', id, exception: exception ?? null };
-    }
+    if (node.type === 'leaf') return { type: 'license', ...splitLeafKey(node.id) };
     const args = node.args.map(toNoticeTree);
     return { type: node.type, args: args.flatMap((a) => (a.type === node.type ? a.args : [a])) };
 }
@@ -106,6 +103,41 @@ export function leafKey(leaf) {
     return leaf.exception ? `${leaf.id} WITH ${leaf.exception}` : leaf.id;
 }
 // leafKey END *************************************************
+
+
+//**************************************************************
+// splitLeafKey
+//**************************************************************
+/**
+ * The inverse of leafKey: `Apache-2.0 WITH LLVM-exception` ->
+ * `{ id: 'Apache-2.0', exception: 'LLVM-exception' }`. The one place a
+ * licence key is split, so every lookup by licence agrees.
+ * @param {string} key
+ * @returns {{id: string, exception: string|null}}
+ */
+export function splitLeafKey(key) {
+    const [id, exception] = key.split(/\s+WITH\s+/i);
+    return { id: id.trim(), exception: exception?.trim() || null };
+}
+// splitLeafKey END ********************************************
+
+
+//**************************************************************
+// canonicalLeafKey
+//**************************************************************
+/**
+ * One licence as written by hand or by a tool, in the form leafKey
+ * gives (`X WITH Y`, any case or spacing of "with" accepted).
+ * @param {string} text
+ * @returns {string}
+ * @throws {Error} when the text is not exactly one licence (AND/OR, malformed)
+ */
+export function canonicalLeafKey(text) {
+    const tree = parseExpression(text);
+    if (tree.type !== 'license') throw new Error(`"${text}" is not a single licence`);
+    return leafKey(tree);
+}
+// canonicalLeafKey END ****************************************
 
 
 //**************************************************************

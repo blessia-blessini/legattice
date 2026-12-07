@@ -33,7 +33,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { CATEGORY_RANK, evaluateExpression, formatExpression, parseExpression } from './expression.mjs';
+import { CATEGORY_RANK, evaluateExpression, formatExpression, parseExpression, splitLeafKey } from './expression.mjs';
 
 /** The licence types `types` in policy.json may use, copyleft first. */
 export const LICENCE_TYPES = Object.freeze(['strong-copyleft', 'weak-copyleft', 'permissive', 'public-domain']);
@@ -96,7 +96,7 @@ export function validatePolicy(policy) {
         }
     }
     const typed = new Set(Object.values(policy.types).flat());
-    const baseId = (key) => key.split(' WITH ')[0];
+    const baseId = (key) => splitLeafKey(key).id;
     const untyped = [
         ...policy.allowed, ...Object.keys(policy.obligation),
         ...sections.flatMap((name) => [...policy[name].allowed, ...Object.keys(policy[name].obligation)]),

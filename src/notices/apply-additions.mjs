@@ -40,6 +40,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { normalizeText } from './licence-texts.mjs';
 import { ADDITIONS_FORMAT } from '../ledger/additions.mjs';
+import { canonicalLeafKey, splitLeafKey } from './expression.mjs';
 import { classifyLeaf } from './policy.mjs';
 
 /** Where a product keeps the file by default, relative to its root. */
@@ -65,9 +66,12 @@ const isText = (v) => typeof v === 'string' && v.trim() !== '';
 // validateAdditions
 //**************************************************************
 /**
- * Checks the shape of notice-additions.json.
+ * Checks the shape of notice-additions.json, and writes each licence in
+ * the form leafKey gives ("X with Y" -> "X WITH Y"), so every later lookup
+ * by licence finds it. The ledger already writes that form; a file edited
+ * by hand may not.
  * @param {unknown} data parsed JSON
- * @returns {object} data, unchanged
+ * @returns {object} data, licences in canonical form
  * @throws {Error} naming the first malformed part
  */
 export function validateAdditions(data) {
@@ -83,6 +87,13 @@ export function validateAdditions(data) {
         const p = a.package;
         if (!isText(p?.ecosystem) || !isText(p?.name) || !isText(p?.version)) fail(`${where}: "package" needs ecosystem, name and version`);
         if (!Array.isArray(a.licences) || !a.licences.length || !a.licences.every(isText)) fail(`${where}: "licences" must be a non-empty list of SPDX ids`);
+        a.licences = a.licences.map((text) => {
+            try {
+                return canonicalLeafKey(text);
+            } catch (e) {
+                return fail(`${where}: "licences": ${e.message}`);
+            }
+        });
         if (!Array.isArray(a.files) || !a.files.length) fail(`${where}: "files" must be a non-empty list`);
         for (const f of a.files) {
             const rel = String(f?.path ?? '');
@@ -247,10 +258,12 @@ export function attachAdditions(entries, data, policy, standardTexts, readFile =
                 quotes.get(body).add(f.path);
             }
         }
-        for (const id of a.licences) {
-            const verdict = classifyLeaf({ id, exception: null }, policy, entry.component.linkage);
-            if (verdict !== 'allowed' && verdict !== 'obligation') problems.push(`notice addition ${label}: ${id} is ${verdict} in the policy file`);
-            if (!standardTexts[id] && !quotes.size) problems.push(`notice addition ${label}: no text for ${id}: no excerpt could be quoted; add ${id}.txt to the product's licence texts`);
+        for (const key of a.licences) {
+            const leaf = splitLeafKey(key);
+            const verdict = classifyLeaf(leaf, policy, entry.component.linkage);
+            if (verdict !== 'allowed' && verdict !== 'obligation') problems.push(`notice addition ${label}: ${key} is ${verdict} in the policy file`);
+            const missing = [leaf.id, leaf.exception].filter((id) => id && !standardTexts[id]);
+            if (missing.length && !quotes.size) problems.push(`notice addition ${label}: no text for ${key}: no excerpt could be quoted; add ${missing.map((id) => `${id}.txt`).join(' and ')} to the product's licence texts`);
         }
         entry.additions.push({
             topic: a.topic,

@@ -33,6 +33,7 @@
 /// is content-derived so adding a component does not renumber the others.
 
 import crypto from 'node:crypto';
+import { splitLeafKey } from './expression.mjs';
 import { stripTemplateCopyright } from './licence-texts.mjs';
 import { COPYLEFT_TYPES, LICENCE_TYPES } from './policy.mjs';
 
@@ -83,7 +84,7 @@ export function textKey(body) {
  * @throws {Error} when the policy allows a licence nobody added a text for
  */
 function standardBody(key, standardTexts, asTemplate) {
-    const [id, exception] = key.split(' WITH ');
+    const { id, exception } = splitLeafKey(key);
     const base = standardTexts[id];
     if (!base) throw new Error(`no standard text for "${id}": add ${id}.txt to the product's licence texts`);
     let body = asTemplate ? stripTemplateCopyright(base) : base;
@@ -94,6 +95,26 @@ function standardBody(key, standardTexts, asTemplate) {
     return body;
 }
 // standardBody END ********************************************
+
+
+//**************************************************************
+// additionText
+//**************************************************************
+/**
+ * The standard text a notice addition's licence is printed with: as for
+ * a declared licence, exception text included; null when the product has
+ * no text for the licence or its exception (the addition then relies on
+ * the excerpts quoted from the files, see attachAdditions).
+ * @param {string} key a licence of `entry.additions[].licences`
+ * @param {Record<string,string>} standardTexts
+ * @returns {string|null}
+ */
+export function additionText(key, standardTexts) {
+    const { id, exception } = splitLeafKey(key);
+    if (!standardTexts[id] || (exception && !standardTexts[exception])) return null;
+    return standardBody(key, standardTexts, false);
+}
+// additionText END ********************************************
 
 
 //**************************************************************
@@ -152,7 +173,7 @@ export function renderTypeSummary(uses, licenceTypes = {}) {
     // A type the summary does not know is shown as "unclassified" rather than
     // indexing outside TYPE_ORDER (validatePolicy rejects such types anyway).
     const typeOf = (key) => {
-        const type = licenceTypes[key.split(' WITH ')[0]];
+        const type = licenceTypes[splitLeafKey(key).id];
         return TYPE_ORDER.some(([t]) => t === type) ? type : 'unclassified';
     };
     const byKey = new Map();
@@ -247,8 +268,9 @@ export function renderAddition(a, title, standardTexts, addText) {
     const lines = [`- Also in its code: ${escapeInline(a.licences.join(' AND '))}, in ${files} (ledger decision ${a.topic})`];
     for (const line of a.copyrights) lines.push(`  - ${escapeInline(line)}`);
     for (const id of a.licences) {
-        if (!standardTexts[id]) continue;
-        const key = addText(standardTexts[id], [id], title);
+        const body = additionText(id, standardTexts);
+        if (!body) continue;
+        const key = addText(body, [id], title);
         lines.push(`  - Licence text (${escapeInline(id)}): [${key}](#${key}), standard text`);
     }
     for (const q of a.quotes) {

@@ -202,6 +202,31 @@ describe('notices command (serialport 4.8.1, MPL-2.0)', () => {
         assert.match(md, /- Also in its code: ISC, in 1 file \(ledger decision LT-0123456789\)/);
     });
 
+    it('treats a copyleft licence the ledger added, written by hand with "with", as copyleft with its texts', async () => {
+        const sha1 = crypto.createHash('sha1').update(fs.readFileSync(path.join(registry, 'anyhow-1.0.100', 'LICENSE-MIT'))).digest('hex');
+        fs.writeFileSync(path.join(product, 'foss', 'notice-additions.json'), JSON.stringify({
+            format: 1,
+            source: {},
+            additions: [{
+                topic: 'LT-0123456789',
+                package: { id: 'Crate::anyhow:1.0.100', ecosystem: 'cargo', name: 'anyhow', version: '1.0.100' },
+                licences: ['LGPL-2.1-only with LLVM-exception'],
+                decision: { outcome: 'accept-as', licence: 'LGPL-2.1-only with LLVM-exception', date: '2026-12-07' },
+                files: [{ path: 'LICENSE-MIT', sha1, lines: [[1, 1]] }],
+                copyrights: [],
+            }],
+        }));
+        writeConfig({ ...CONFIG, additions: 'foss/notice-additions.json' });
+        await run();
+        const anyhow = JSON.parse(read('foss/notices.json')).components.find((c) => c.name === 'anyhow');
+        assert.equal(anyhow.sourceOffer, 'https://static.crates.io/crates/anyhow/anyhow-1.0.100.crate');
+        assert.deepEqual(anyhow.additions[0].licences, ['LGPL-2.1-only WITH LLVM-exception']);
+        assert.deepEqual(anyhow.additions[0].texts.map((t) => t.id), ['LGPL-2.1-only WITH LLVM-exception']);
+        const md = read('THIRD-PARTY-NOTICES.md');
+        assert.match(md, /- Licence text \(LGPL-2\.1-only WITH LLVM-exception\): \[text-[0-9a-f]{8}\]/);
+        assert.match(md, /Weak copyleft, LGPL-2\.1-only WITH LLVM-exception: anyhow 1\.0\.100\./);
+    });
+
     it('writes nothing when an addition was decided on other file content', async () => {
         const additions = {
             format: 1,
