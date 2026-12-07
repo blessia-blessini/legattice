@@ -9,6 +9,9 @@ copyleft obligation, a conflict with the product's own licence. A person closes 
 written decision, approved like any other change in Git. A closed topic reopens on its own when the
 evidence it was decided on changes, or when its decision expires.
 
+**Overview** — what Legattice does, how a product is attached, how a scan runs, and what depends on
+what: [docs/requirements.md](docs/requirements.md).
+
 The scanning itself is done by existing open-source tools — the
 [OSS Review Toolkit (ORT)](https://github.com/oss-review-toolkit/ort) and
 [ScanCode](https://github.com/aboutcode-org/scancode-toolkit), run as separate programs. Legattice
