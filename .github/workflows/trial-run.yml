@@ -28,7 +28,8 @@
 #   1 analyze  -- every package of the enabled package managers
 #   2 scan     -- ScanCode over the sources of every package
 #                 (optional: hours for a large product)
-#   3 report   -- CycloneDX SBOM, plain-text notices, web report
+#   3 report   -- CycloneDX SBOM and web report (notices: see
+#                 docs/notices.md)
 #   ORT is a separate program (Apache-2.0), run from its container
 #   image pinned by digest, so a run is reproducible and nothing
 #   of ORT becomes part of Legattice.
@@ -248,7 +249,7 @@ jobs:
         input=out/analyzer/analyzer-result.json
         [ -f out/scanner/scan-result.json ] && input=out/scanner/scan-result.json
         docker run --rm -v "$PWD:/work" "$ORT_IMAGE" --info -c /work/out/config.yml \
-          report -i "/work/$input" -o /work/out/report -f CycloneDX,PlainTextTemplate,WebApp
+          report -i "/work/$input" -o /work/out/report -f CycloneDX,WebApp
 
     - name: 150. Upload the results
       if: success() || failure()

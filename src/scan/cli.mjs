@@ -107,6 +107,24 @@
 //                                        already in O is kept, never
 //                                        overwritten.
 //
+// A product's notices, run by the product (CI: .github/actions/notices;
+// by hand: this file by its path):
+//
+//   notices --product P [--config F] [--additions F] [--out-dir D]
+//           [--check] [--today YYYY-MM-DD]
+//                                        THIRD-PARTY-NOTICES.md and
+//                                        notices.json of the product in
+//                                        folder P (src/notices/), as its
+//                                        settings file F says (default
+//                                        P/foss/notices-config.json,
+//                                        docs/notices.md). --additions:
+//                                        another notice-additions.json
+//                                        than the settings name (a scan's
+//                                        fresh one). Written under D
+//                                        (default P); --check writes
+//                                        nothing and fails when the
+//                                        product's files differ.
+//
 // Analyzer and scanner results are D/<manager>/analyzer-result.json
 // and D/<manager>/scan-result.json, as `ort ... -o D/<manager>`
 // writes them. Node 24 built-ins only.
@@ -134,6 +152,7 @@ import {
 import { noticeAdditions } from '../ledger/additions.mjs';
 import { renderCheatSheet } from '../ledger/cheatsheet.mjs';
 import { renderTopics } from '../ledger/report.mjs';
+import { collect, CONFIG_FILE, renderOutputs, validateConfig } from '../notices/notices.mjs';
 import { SEVERITIES } from '../topics/licence-classes.mjs';
 import { FORMAT, openTopics } from '../topics/topics.mjs';
 
@@ -721,6 +740,59 @@ async function commandDrafts(values, { log, download, legatticeDir }) {
 // commandDrafts END *******************************************
 
 
+//**************************************************************
+// commandNotices
+//**************************************************************
+/**
+ * The product's notices: written, or with --check compared with the
+ * product's committed files. Fails before writing anything when an
+ * addition does not match the installed package (a decision made on
+ * other file content); warns about additions for versions no longer
+ * shipped and copyleft components without a known source location.
+ */
+async function commandNotices(values, { log, today, cargoMetadata }) {
+    requireOptions(values, ['product']);
+    const root = path.resolve(values.product);
+    const configFile = path.resolve(root, values.config ?? CONFIG_FILE);
+    if (!fs.existsSync(configFile)) throw new UsageError(`${configFile} not found: the product's notices settings (docs/notices.md, "The settings file")`);
+    let config;
+    try {
+        config = validateConfig(JSON.parse(fs.readFileSync(configFile, 'utf8')));
+    } catch (e) {
+        throw new UsageError(`${configFile}: ${e.message}`);
+    }
+    const additionsFile = values.additions ? path.resolve(values.additions) : config.additions ? path.resolve(root, config.additions) : null;
+    if (values.additions && !fs.existsSync(additionsFile)) throw new UsageError(`${additionsFile} not found`);
+    // The introduction names the file where the product keeps the additions, never the
+    // path of a scan's download: the notices must not change with where the file came from.
+    const additionsName = additionsFile && fs.existsSync(additionsFile) ? config.additions ?? 'notice-additions.json' : null;
+    const inventory = await collect({ root, config, additionsFile, today, cargoMetadata });
+    for (const line of [...inventory.warnings, ...inventory.additions.unused]) log(`::warning::${line}`);
+    if (inventory.additions.problems.length) {
+        for (const line of inventory.additions.problems) log(`::error::${line}`);
+        throw new BlockedError(`${inventory.additions.problems.length} notice addition(s) do not match the installed packages: scan this tree with Legattice again and take its notice-additions.json`);
+    }
+    const outputs = renderOutputs(config, inventory, { root, additionsName });
+    if (values.check) {
+        const stale = outputs.filter(([rel, text]) => {
+            const file = path.join(root, rel);
+            return !fs.existsSync(file) || fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n') !== text;
+        }).map(([rel]) => rel);
+        if (stale.length) throw new BlockedError(`out of date: ${stale.join(', ')} -- run the notices command without --check and commit them`);
+        log(`notices: ${outputs.map(([rel]) => rel).join(' and ')} are up to date (${inventory.entries.length} components)`);
+        return;
+    }
+    const outDir = path.resolve(values['out-dir'] ?? root);
+    for (const [rel, text] of outputs) {
+        const file = path.join(outDir, rel);
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, text);
+        log(`notices: wrote ${file} (${Buffer.byteLength(text)} bytes)`);
+    }
+}
+// commandNotices END ******************************************
+
+
 const OPTIONS = {
     out: { type: 'string' },
     manager: { type: 'string' },
@@ -750,6 +822,10 @@ const OPTIONS = {
     'ort-version': { type: 'string' },
     'ort-image': { type: 'string' },
     fresh: { type: 'boolean' },
+    product: { type: 'string' },
+    config: { type: 'string' },
+    additions: { type: 'string' },
+    check: { type: 'boolean' },
 };
 
 
@@ -761,7 +837,8 @@ const OPTIONS = {
  * log, the size probe, today's date, the clock and the GitHub API
  * (`github`: route -> JSON; null: the real one, see githubApi), the
  * artifact download (`download`, ghDownload) and where this Legattice
- * clone is (`legatticeDir`, for findLedger).
+ * clone is (`legatticeDir`, for findLedger), and `cargo metadata`
+ * (`cargoMetadata`, for notices).
  */
 export async function main(argv, {
     env = process.env,
@@ -772,6 +849,7 @@ export async function main(argv, {
     github = null,
     download = ghDownload,
     legatticeDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..'),
+    cargoMetadata = undefined,
 } = {}) {
     let parsed;
     try {
@@ -795,6 +873,7 @@ export async function main(argv, {
         case 'store-meta': return commandStoreMeta(values, { env, now });
         case 'fill-drafts': return commandFillDrafts(values, log);
         case 'drafts': return commandDrafts(values, { log, download, legatticeDir });
+        case 'notices': return commandNotices(values, { log, today, cargoMetadata });
         default: throw new UsageError(`unknown command: ${command ?? '(none)'} -- see the head of ${path.basename(fileURLToPath(import.meta.url))}`);
     }
 }

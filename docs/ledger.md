@@ -40,9 +40,9 @@ Remove-Item $env:TEMP\ledger_ro, $env:TEMP\ledger_ro.pub
 Without `--allow-write` the key can only read: a leaked key can read the ledger, never change a
 decision. Write access stays with the people who decide. Without a ledger repository the scan reads
 the `ledger` and `repository_config` paths from Legattice's own checkout, as before ledgers moved
-out. A manual run's defaults (`ledger`, `ort.yml`) are paths in the ledger repository: started here
-without `LEGATTICE_LEDGER_REPOSITORY`, give the paths in Legattice instead (`products/<product>/…`,
-while a product's files are still there), or the run stops at "Prepare ORT".
+out. The defaults (`ledger`, `ort.yml`), of a manual run and of a call from a product alike, are paths
+in the ledger repository. Legattice holds no product's ledger any more: started here without
+`LEGATTICE_LEDGER_REPOSITORY`, a run finds no ledger and stops at "Prepare ORT".
 
 ### What a scan publishes
 
