@@ -23,10 +23,10 @@
 // The policy — a component whose licence breaks the policy
 // fails the gate; clarifications are tied to a file hash; exceptions expire.
 
-import crypto from 'crypto';
-import fs from 'fs';
-import os from 'os';
-import path from 'path';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { fileURLToPath } from 'url';
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';

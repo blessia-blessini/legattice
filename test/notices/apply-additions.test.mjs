@@ -23,10 +23,10 @@
 
 /// Tests of apply-additions.mjs: the ledger's notice additions in the notices.
 
-import crypto from 'crypto';
-import fs from 'fs';
-import os from 'os';
-import path from 'path';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { each } from './each.mjs';

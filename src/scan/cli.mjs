@@ -766,7 +766,7 @@ async function commandNotices(values, { log, today, cargoMetadata }) {
     // The introduction names the file where the product keeps the additions, never the
     // path of a scan's download: the notices must not change with where the file came from.
     const additionsName = additionsFile && fs.existsSync(additionsFile) ? config.additions ?? 'notice-additions.json' : null;
-    const inventory = await collect({ root, config, additionsFile, today, cargoMetadata });
+    const inventory = await collect({ root, config, additionsFile, today: values.today ?? today, cargoMetadata });
     for (const line of [...inventory.warnings, ...inventory.additions.unused]) log(`::warning::${line}`);
     if (inventory.additions.problems.length) {
         for (const line of inventory.additions.problems) log(`::error::${line}`);

@@ -35,9 +35,9 @@
 ///              runs during the build, not shipped.
 /// Dev-dependencies are not followed.
 
-import { execFile } from 'child_process';
-import path from 'path';
-import { promisify } from 'util';
+import { execFile } from 'node:child_process';
+import path from 'node:path';
+import { promisify } from 'node:util';
 
 const execFileAsync = promisify(execFile);
 

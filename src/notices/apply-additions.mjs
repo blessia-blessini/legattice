@@ -35,9 +35,9 @@
 /// so THIRD-PARTY-NOTICES.md can carry them. Reading files is the only I/O,
 /// and it is injectable.
 
-import crypto from 'crypto';
-import fs from 'fs';
-import path from 'path';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import { normalizeText } from './licence-texts.mjs';
 import { ADDITIONS_FORMAT } from '../ledger/additions.mjs';
 import { classifyLeaf } from './policy.mjs';

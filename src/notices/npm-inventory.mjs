@@ -29,8 +29,8 @@
 /// Dev dependencies never enter the closure. This is a superset of what Vite
 /// bundles (tree-shaking may drop more), which errs on the side of listing.
 
-import fs from 'fs';
-import path from 'path';
+import fs from 'node:fs';
+import path from 'node:path';
 
 
 //**************************************************************

@@ -231,6 +231,35 @@ describe('notices command (serialport 4.8.1, MPL-2.0)', () => {
         assert.ok(logs.some((l) => /^::warning::other:libfoo@1\.0: copyleft licence, but no source location/.test(l)));
     });
 
+    it('treats a copyleft licence with an exception as copyleft, also when no component uses it without one', async () => {
+        fs.writeFileSync(path.join(product, 'extra.json'), JSON.stringify({
+            components: [
+                { name: 'libbar', version: '2.0', license: 'LGPL-2.1-only WITH LLVM-exception', copyrights: ['Copyright Bar'], linkage: 'linked' },
+                { name: 'libbaz', version: '3.0', license: 'LGPL-2.1-only WITH LLVM-exception', copyrights: ['Copyright Baz'], linkage: 'linked', sourceArchive: 'https://example.org/libbaz-3.0.tar.gz' },
+            ],
+        }));
+        writeConfig({ ...CONFIG, extraComponents: 'extra.json' });
+        await run();
+        assert.ok(logs.some((l) => /^::warning::other:libbar@2\.0: copyleft licence, but no source location/.test(l)));
+        const libbaz = JSON.parse(read('foss/notices.json')).components.find((c) => c.name === 'libbaz');
+        assert.equal(libbaz.sourceOffer, 'https://example.org/libbaz-3.0.tar.gz');
+        assert.match(read('THIRD-PARTY-NOTICES.md'), /Weak copyleft, LGPL-2\.1-only WITH LLVM-exception: libbar 2\.0, libbaz 3\.0\./);
+    });
+
+    it('judges a policy exception\'s expiry on the day --today gives', async () => {
+        fs.writeFileSync(path.join(product, 'foss', 'policy.json'), JSON.stringify({
+            allowed: ['MIT', 'Apache-2.0'],
+            types: { permissive: ['MIT', 'Apache-2.0'] },
+            exceptions: [{ ecosystem: 'cargo', name: 'serialport', version: '4.8.1', reason: 'not yet in the policy', expires: '2026-12-31' }],
+        }));
+        writeConfig({ ...CONFIG, policy: 'foss/policy.json' });
+        const problems = () => JSON.parse(read('foss/notices.json')).components.find((c) => c.name === 'serialport').evaluation.problems;
+        await run();
+        assert.deepEqual(problems(), []);
+        await run('--today', '2027-01-01');
+        assert.match(problems().join('\n'), /expired on 2026-12-31/);
+    });
+
     it('stops on a missing or malformed settings file, naming it', async () => {
         fs.rmSync(path.join(product, 'foss', 'notices-config.json'));
         await assert.rejects(run(), (e) => e instanceof UsageError && /notices-config\.json not found/.test(e.message));
@@ -285,6 +314,12 @@ describe('licenceTypes', () => {
         const policy = { types: { permissive: ['OFL-1.1'] } };
         assert.deepEqual(licenceTypes(policy, ['OFL-1.1', 'MPL-2.0', 'LGPL-2.1-only', 'GPL-3.0-only', 'MIT', 'LicenseRef-x-patent']), {
             'OFL-1.1': 'permissive', 'MPL-2.0': 'weak-copyleft', 'LGPL-2.1-only': 'weak-copyleft', 'GPL-3.0-only': 'strong-copyleft', MIT: 'permissive',
+        });
+    });
+
+    it('keys a licence with an exception by the licence alone, where every reader looks it up', () => {
+        assert.deepEqual(licenceTypes(null, ['GPL-3.0-or-later WITH GCC-exception-3.1', 'LGPL-2.1-or-later with Classpath-exception-2.0']), {
+            'GPL-3.0-or-later': 'strong-copyleft', 'LGPL-2.1-or-later': 'weak-copyleft',
         });
     });
 });

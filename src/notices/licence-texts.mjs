@@ -34,8 +34,8 @@
 ///     reproduced once from the standard texts (licenses/); Apache NOTICE files are always
 ///     reproduced verbatim (Apache-2.0 section 4(d)).
 
-import fs from 'fs';
-import path from 'path';
+import fs from 'node:fs';
+import path from 'node:path';
 
 /** Licences whose text names the copyright holder: reproduce each copy. */
 export const PER_COPY = new Set(['MIT', 'MIT-0', '0BSD', 'ISC', 'BSD-2-Clause', 'BSD-3-Clause', 'Zlib', 'Unicode-3.0', 'Unicode-DFS-2016']);

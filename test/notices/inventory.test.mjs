@@ -24,9 +24,9 @@
 // component: the Rust graph per target (linked vs build-time) and the npm
 // production closure, never dev-only packages.
 
-import fs from 'fs';
-import os from 'os';
-import path from 'path';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { each } from './each.mjs';

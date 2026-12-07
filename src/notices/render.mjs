@@ -32,7 +32,7 @@
 /// a hash of its content (`text-xxxxxxxx`); components point at it. The key
 /// is content-derived so adding a component does not renumber the others.
 
-import crypto from 'crypto';
+import crypto from 'node:crypto';
 import { stripTemplateCopyright } from './licence-texts.mjs';
 import { COPYLEFT_TYPES, LICENCE_TYPES } from './policy.mjs';
 

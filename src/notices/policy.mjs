@@ -30,9 +30,9 @@
 /// from notices.json. Without a policy (`null`) every licence is allowed:
 /// the choice among OR options is then by shipped licence text alone.
 
-import crypto from 'crypto';
-import fs from 'fs';
-import path from 'path';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import { CATEGORY_RANK, evaluateExpression, formatExpression, parseExpression } from './expression.mjs';
 
 /** The licence types `types` in policy.json may use, copyleft first. */

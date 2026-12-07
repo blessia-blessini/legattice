@@ -160,13 +160,16 @@ function mergeComponent(merged, component, label) {
  * id -> licence type for the "Licences by type" summary and the source
  * offers: the policy's "types" first, then Legattice's licence classes,
  * so a product without a policy still sees MPL-2.0 as weak copyleft.
+ * Keyed by the licence without its exception ("GPL-3.0-or-later" for
+ * "GPL-3.0-or-later WITH GCC-exception-3.1"), as every reader looks it up.
  * @param {object|null} policy
- * @param {string[]} ids every licence id in use
+ * @param {string[]} ids every licence key in use, exceptions included
  * @returns {Record<string, string>}
  */
 export function licenceTypes(policy, ids) {
     const types = licenceTypeMap(policy);
-    for (const id of ids) {
+    for (const key of ids) {
+        const id = key.split(/\s+WITH\s+/i)[0];
         if (types[id]) continue;
         const cls = licenceClass(id);
         if (CLASS_TYPES.has(cls)) types[id] = cls;
@@ -357,7 +360,7 @@ export function noticesData(config, { entries, standardTexts, additions, warning
         product: { name: config.product.name, ...(config.product.licence ? { licence: config.product.licence } : {}) },
         additionsSource: additions.source,
         components,
-        texts: Object.fromEntries(Object.entries(texts).sort(([a], [b]) => a.localeCompare(b))),
+        texts: Object.fromEntries(Object.entries(texts).sort(([a], [b]) => a.localeCompare(b, 'en'))),
         problems: additions.problems,
         unusedAdditions: additions.unused,
         warnings,
