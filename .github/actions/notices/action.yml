@@ -2,6 +2,10 @@
 # LEGATTICE (tm) - FOSS scans and the ledger of what they leave open
 # Copyright (C) 2026 Owner of blessini.com (a.k.a Blessia)
 # email: blessia AT blessini.com
+# Dual-licensed: AGPL-3.0-or-later (notice below) or a commercial licence,
+# see README.md, section LICENSING.
+# LEGATTICE is a trademark of the owner of blessini.com. Neither licence grants
+# any right to the name; see README.md, section TRADEMARKS.
 #
 # GNU AFFERO GENERAL PUBLIC LICENSE V3 NOTICE:
 #
@@ -31,6 +35,7 @@
 #
 #     - uses: actions/checkout@v6            # the product
 #     - uses: blessia-blessini/legattice/.github/actions/notices@main
+#       timeout-minutes: 20
 #       with:
 #         additions: results/topics/notice-additions.json   # optional
 #

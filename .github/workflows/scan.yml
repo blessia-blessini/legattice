@@ -2,6 +2,10 @@
 # LEGATTICE (tm) - FOSS scans and the ledger of what they leave open
 # Copyright (C) 2026 Owner of blessini.com (a.k.a Blessia)
 # email: blessia AT blessini.com
+# Dual-licensed: AGPL-3.0-or-later (notice below) or a commercial licence,
+# see README.md, section LICENSING.
+# LEGATTICE is a trademark of the owner of blessini.com. Neither licence grants
+# any right to the name; see README.md, section TRADEMARKS.
 #
 # GNU AFFERO GENERAL PUBLIC LICENSE V3 NOTICE:
 #
@@ -104,8 +108,9 @@ on:
         default: none
   # Called from a product's own build (Lattice's release build, docs/scan.md):
   # the same inputs; the results are an artifact of the calling run. The
-  # defaults of repository_config and ledger are paths in this repository,
-  # for a caller that passes no ledger repository yet.
+  # defaults of repository_config and ledger are paths in the ledger
+  # repository (secret ledger_repository); without that secret, in this
+  # repository (see the head of this file).
   workflow_call:
     secrets:
       ledger_repository:

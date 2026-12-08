@@ -2,6 +2,10 @@
 // LEGATTICE (tm) - FOSS scans and the ledger of what they leave open
 // Copyright (C) 2026 Owner of blessini.com (a.k.a Blessia)
 // email: blessia AT blessini.com
+// Dual-licensed: AGPL-3.0-or-later (notice below) or a commercial licence,
+// see README.md, section LICENSING.
+// LEGATTICE is a trademark of the owner of blessini.com. Neither licence grants
+// any right to the name; see README.md, section TRADEMARKS.
 //
 // GNU AFFERO GENERAL PUBLIC LICENSE V3 NOTICE:
 //
@@ -28,8 +32,8 @@
 // summary (the topics command); a product's build can repeat it.
 //
 // The ledger repository is never named: it may be private, and its
-// name with it. The commands find it as the folder next to the
-// Legattice clone that holds ledger/ and ort.yml.
+// name with it. The drafts command finds it as the folder next to
+// the Legattice clone that holds ledger/ and ort.yml.
 //**************************************************************
 
 import { isRepository } from '../scan/store.mjs';

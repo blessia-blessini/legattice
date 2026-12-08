@@ -124,7 +124,8 @@ copy. The steps:
    `rationale` included (which the public run left out), and writes each into `ledger/` with its
    name as it is — never over a file already there. It finds the ledger as the one folder next to
    the Legattice clone that holds `ledger/` and `ort.yml`; with several, give `--ledger <folder>`.
-   (`fill-drafts` does the same for drafts already downloaded.) A draft counts only once it is
+   (`fill-drafts` completes drafts already downloaded; it needs `--ledger <folder>` and does not
+   search.) A draft counts only once it is
    **signed** (below).
 3. Fill in `decision`, then sign it: `decidedBy` and `date`. Rename the label in the middle of the
    file name to `decided` (below), and delete the older `decided` file of a reopened topic. Commit

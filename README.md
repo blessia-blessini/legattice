@@ -10,7 +10,8 @@ written decision, approved like any other change in Git. A closed topic reopens 
 evidence it was decided on changes, or when its decision expires.
 
 **Overview** — what Legattice does, how a product is attached, how a scan runs, and what depends on
-what: [docs/requirements.md](docs/requirements.md).
+what: [docs/requirements.md](docs/requirements.md). For an AI agent working in a product that uses
+Legattice: [docs/agents.md](docs/agents.md).
 
 The scanning itself is done by existing open-source tools — the
 [OSS Review Toolkit (ORT)](https://github.com/oss-review-toolkit/ort) and
@@ -61,8 +62,58 @@ Legattice is dual-licensed. Its copyright holder, Blessia Blessini, offers it un
    [LICENSE](LICENSE) text is binding; this summary is not.
 
 2. **A commercial licence** — for anyone who wants to use, modify, embed or distribute Legattice
-   without the AGPL's conditions, for example inside a proprietary product.
+   without the AGPL's conditions, for example inside a proprietary product, on the terms below.
    Contact `blessia AT blessini.com`.
+
+### COMMERCIAL LICENCE — TERMS
+
+The commercial licence only frees its holder from the AGPL's obligations. **Using Legattice under the
+AGPL never needs it**, for an organisation of any size: whoever keeps the AGPL's conditions uses
+Legattice free of charge, for as long as they like, and keeps everything it produced.
+
+| Who may hold the commercial licence | Fee |
+|---|---|
+| The person or organisation maintaining an **open-source project**, for that project only | none |
+| A **small organisation** | none |
+| Any other **organisation** | a yearly fee, stated in the offer |
+
+**Agreement.** Every commercial licence, a free one too, is granted by a written agreement. For an
+offer and the agreement, contact `blessia AT blessini.com`. The agreement, not this summary, is
+binding. A commercial licence belongs to its holder alone: it cannot be transferred or sublicensed.
+Whether the holder may embed Legattice in its own product and pass that product on is stated in the
+agreement. A free commercial licence never allows passing Legattice on. A free commercial licence
+runs for one year and is renewed on request while its holder still qualifies. The reports Legattice
+produced under a commercial licence (notices, SBOMs, topic lists) may be kept and used after it ends.
+
+**Evaluation.** An organisation may try the commercial licence free of charge for 3 months, from the
+day the agreement for the evaluation starts. The reports Legattice produced in that time may be kept
+and used, also after the evaluation ends. An evaluation is open only to an organisation that has not
+held a commercial licence, nor started an evaluation, in the 3 years before. Using Legattice under
+the AGPL does not count as either.
+
+**Not included.** The commercial licence comes without warranty and without liability, as far as the
+law allows, and includes no support; support is offered separately.
+
+**Definitions.**
+
+- **Open-source project**: a product **all** of whose source code is published, for anyone to read,
+  under licences approved by the Open Source Initiative (for example MIT, Apache-2.0, GPL), on GitHub
+  or anywhere else. A product with closed parts (for example an open core with closed extensions) is
+  not one.
+- **Organisation**: a company, an individual, a non-profit, a university or a public body, together
+  with every entity that directly or indirectly controls it, is controlled by it, or is under common
+  control with it. *Control* means more than half of the shares or the votes, or the power to direct
+  its management.
+- **Small organisation**: an organisation with fewer than 100 people, counted over the whole
+  organisation as defined above: its employees and the people working for it under another contract
+  (for example contractors), counted as full-time equivalents and averaged over the 12 months before
+  the agreement is made or renewed, or since the organisation was formed, if that is shorter. An
+  individual counts as one.
+- **Running Legattice for someone else** (for example a consultancy for a client's product): a licence
+  free of charge needs the organisation running Legattice to be a small organisation, and the product
+  to be an open-source project or owned by a small organisation. Otherwise the agreement states who
+  needs a paid licence. The person or organisation maintaining an open-source project is covered by
+  the first row of the table for that project, whatever its size.
 
 The tools Legattice runs (ORT, ScanCode and their dependencies) are separate programs under their
 own licences; Legattice does not include them.
@@ -83,6 +134,17 @@ from your version.
 
 The licence texts and copyright notices a report reproduces belong to the components they describe
 and remain under those components' licences.
+
+### TRADEMARKS
+
+LEGATTICE (tm) is a trademark of the owner of blessini.com. Neither the AGPL nor the commercial
+licence grants any right to use it (for the AGPL: an additional term under its section 7(e)). Saying
+truthfully that a product uses Legattice, or that a version is based on it, needs no such right.
+
+Whoever distributes a modified version of Legattice, or lets others use one over a network, must mark
+it as different from the original and must not present it as Legattice (for the AGPL: an additional
+term under its section 7(c)). A private clone or fork that is not distributed and not offered to
+others over a network, and a public fork used only to propose changes to Legattice, are not affected.
 
 ### CONTRIBUTING
 
