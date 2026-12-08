@@ -84,6 +84,7 @@ jobs:
   # "Cargo, NPM" -> ["Cargo","NPM"] for the matrix of job ort.
   managers:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     outputs:
       list: ${{ steps.split.outputs.list }}
     steps:

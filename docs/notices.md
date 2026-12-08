@@ -28,6 +28,7 @@ On GitHub Actions, after checking out the product:
 
 ```yaml
 - uses: blessia-blessini/legattice/.github/actions/notices@main
+  timeout-minutes: 20
   with:
     additions: results/topics/notice-additions.json   # optional: a scan's fresh additions
     # product: '.'  config: ''  out-dir: ''  check: 'false'

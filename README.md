@@ -73,19 +73,20 @@ Legattice free of charge, for as long as they like, and keeps everything it prod
 
 | Who may hold the commercial licence | Fee |
 |---|---|
-| An **open-source project**, for that project only | none |
+| The person or organisation maintaining an **open-source project**, for that project only | none |
 | A **small organisation** | none |
 | Any other **organisation** | a yearly fee, stated in the offer |
 
 **Agreement.** Every commercial licence, a free one too, is granted by a written agreement. For an
 offer and the agreement, contact `blessia AT blessini.com`. The agreement, not this summary, is
-binding. A commercial licence belongs to its holder alone: it cannot be transferred or sublicensed,
-and it never allows Legattice itself to be passed on under another licence (for example under an
-open-source project's own licence); that stays possible only under the AGPL.
+binding. A commercial licence belongs to its holder alone: it cannot be transferred or sublicensed.
+Whether the holder may embed Legattice in its own product and pass that product on is stated in the
+agreement. A free commercial licence never allows passing Legattice on. A free commercial licence
+runs for one year and is renewed on request while its holder still qualifies.
 
 **Evaluation.** An organisation may try the commercial licence free of charge for 3 months, from the
-day the agreement for the evaluation starts. What it produced in that time may be kept and used,
-also after the evaluation ends. A new evaluation may start 3 years after the previous one started.
+day the agreement for the evaluation starts. The reports Legattice produced in that time (notices,
+SBOMs, topic lists) may be kept and used, also after the evaluation ends. A new evaluation may start 3 years after the previous one started.
 Using Legattice under the AGPL before does not count as an evaluation.
 
 **Not included.** The commercial licence comes without warranty and without liability, as far as the
@@ -102,12 +103,13 @@ law allows, and includes no support; support is offered separately.
   controls it, is controlled by it, or is under common control with it. *Control* means more than half
   of the shares or the votes, or the power to direct its management.
 - **Small organisation**: an organisation with fewer than 100 people, counted over the whole
-  organisation as defined above: its employees and the people working for it full time under another
-  contract (for example contractors), on the day the agreement is made or renewed. An individual
-  counts as one.
+  organisation as defined above: its employees and the people working for it under another contract
+  (for example contractors), counted as full-time equivalents and averaged over the 12 months before
+  the agreement is made or renewed. An individual counts as one.
 - **Running Legattice for someone else** (for example a consultancy for a client's product): a licence
-  free of charge needs both the organisation running Legattice and the organisation owning the product
-  to qualify.
+  free of charge needs the organisation running Legattice to be a small organisation, and the product
+  to be an open-source project or owned by a small organisation. Otherwise the agreement states who
+  needs a paid licence.
 
 The tools Legattice runs (ORT, ScanCode and their dependencies) are separate programs under their
 own licences; Legattice does not include them.
@@ -137,8 +139,8 @@ truthfully that a product uses Legattice, or that a version is based on it, need
 
 Whoever distributes a modified version of Legattice, or lets others use one over a network, must mark
 it as different from the original and must not present it as Legattice (for the AGPL: an additional
-term under its section 7(c)). A clone or fork kept for one's own work, or to propose a change to
-Legattice, is not affected.
+term under its section 7(c)). A private clone or fork, and a public fork used only to propose
+changes to Legattice, are not affected.
 
 ### CONTRIBUTING
 

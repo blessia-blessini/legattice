@@ -35,6 +35,7 @@
 #
 #     - uses: actions/checkout@v6            # the product
 #     - uses: blessia-blessini/legattice/.github/actions/notices@main
+#       timeout-minutes: 20
 #       with:
 #         additions: results/topics/notice-additions.json   # optional
 #
