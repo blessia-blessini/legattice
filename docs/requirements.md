@@ -33,6 +33,18 @@ Three things, each usable on its own:
 | LGT-REQ-09 | The same inputs give the same output files, byte for byte, on every machine. |
 | LGT-REQ-10 | Whenever a person must act, the run's job summary ends with a cheat sheet: terminal, folder, and the commands with the run's values filled in. |
 
+### Requirements on a product that uses Legattice (the client)
+
+| Id | Requirement |
+|---|---|
+| LGT-REQ-11 | All logic for a product's licence and FOSS obligations lives in Legattice: the third-party notices, the SPDX and SBOM data, the evaluation against the product's licence policy, the licence gate, the vulnerability audit, and notices the product must place inside what it produces (for example a file it exports). A product keeps only configuration and parameters (its `foss/` files) and the calls. |
+| LGT-REQ-12 | The person responsible for a product does only two things: configure the product (its `foss/` files), and write decisions into the product's ledger repository (the glue). Nothing else needs to be written or changed for a product. |
+| LGT-REQ-13 | A newly discovered FOSS case (a new obligation, a new kind of shipped part, a new place notices must appear) is implemented in Legattice, generically, and configured by the product. It is never implemented in the product, not even for a while. |
+| LGT-REQ-14 | Every command, including a scan, also works offline on a developer's machine, given two clones in the same parent folder as the product: Legattice, and the product's ledger repository. In normal use the Legattice clone is only read; it is written only to add the logic for a new case (LGT-REQ-13), on a branch of its own that is reviewed, pushed and merged in Legattice before the product relies on it. |
+
+How the products stand against LGT-REQ-11 to 14 is tracked in BL-12 and BL-13 ([backlog](#7-backlog--possible-improvements)).
+How an AI agent working in a product uses Legattice, and the rules it keeps: [agents.md](agents.md).
+
 
 ## 2. The three repositories
 
@@ -58,6 +70,22 @@ Three things, each usable on its own:
 The ledger repository is the glue between a product and Legattice: it ties one product to its
 decisions and its ORT configuration, while Legattice itself stays the same for every product. It is
 kept apart so that it can be private while the product and its scans are public.
+
+### On a developer's machine
+
+For offline use (LGT-REQ-14) the three repositories are cloned side by side:
+
+```text
+<parent folder>/
+  <product>/                            the client: its code, lock files, foss/ configuration
+  legattice/                            this repository: read-only in normal use,
+                                        written only to add a new case (LGT-REQ-13)
+  <ledger repository>/                  the product's decisions (may be private)
+  <product>.legattice-settings.txt      planned (BL-15): where the two clones above are
+```
+
+The product's commands call Legattice by path from the product's folder, for example
+`node ../legattice/src/scan/cli.mjs notices --product .` ([notices.md](notices.md)).
 
 
 ## 3. Attaching a product
@@ -199,3 +227,7 @@ Not planned or promised; listed so they are not forgotten.
 | BL-9 | **Private products**: credentials for the product checkout | The scan clones the product from its public URL. | One more secret per product. |
 | BL-10 | `parseStrict` accepts an operator as the exception after `WITH` (`MIT WITH OR`); `licence-classes.mjs` counts `GFDL-*` as permissive | Found in review, not yet changed. | None. |
 | BL-11 | The comment above `workflow_call` in `scan.yml` still says the defaults of `repository_config` and `ledger` are paths in Legattice; they are paths in the ledger repository | Misleading for a reader of the workflow. | None. |
+| BL-12 | **Move the FOSS logic still kept in products into Legattice** (LGT-REQ-11, 13). **Lattice** (`scripts/foss/`): `policy.mjs` and `spdx-expr.mjs` (copies of `src/notices/policy.mjs` and `expression.mjs`, kept to evaluate the AppImage's Debian packages, which no lock file lists), the licence gate, `cyclonedx.mjs` (SBOM per target), `audit.mjs` (vulnerability audit with expiring exceptions), `export-notices.mjs` (notices inside an exported HTML file), the evaluation and notices part of `appimage.mjs`, the release plan. **psuctl**: its scan job still copies ORT's notices, which Legattice no longer writes (issue #1); it must call the action `notices`. | Each product carries its own copy of logic that every product needs; a fix reaches one product only. The Debian packages Legattice never sees also cause the false warning "unused policy entry debian:…". | More of each product's CI depends on Legattice, which needs a checkout of it in more jobs. A two-repository change each time: Legattice reaches `main` first. |
+| BL-13 | **Offline use, checked** (LGT-REQ-14): document and test every command with Legattice and the ledger repository cloned beside the product, without network | Today only `notices` is known to work offline (from a local Legattice clone and the copy of `notice-additions.json` in the product, BL-4); the scan runs only on GitHub. | ORT and ScanCode must be installed locally; the scan's first run downloads the packages' sources. |
+| BL-14 | **Legattice scans itself**: Legattice attached as a product of its own, with its own ledger repository, its own `notices-config.json` and its own notices and SBOM in every release. What it ships: its code (no npm dependencies), and the standard texts in `licenses/`. The GitHub Actions its workflows call are referenced, not copied, and ORT and ScanCode are run, not shipped: listed in the SBOM as used, not in the notices. Its ledger is **private**, like every product's: its decisions may hold legal assessments, and LGT-REQ-04 already keeps rationale and decider out of every output, so the notices, SBOM and topic list can be public while the reasons stay private. | A buyer of the commercial licence, and any user, needs Legattice's own notices and SBOM. It is also the first test of a product with no package manager, and of the classic false positive: the licence texts in `licenses/` are data, not licences of Legattice (an ORT exclude in its `ort.yml`, or one ledger decision). | A ledger repository and two secrets more. A manual run in Legattice reads only the ledger its own secrets name (BL-6): the self-scan needs either those secrets for its own ledger or BL-6 first. A public ledger would show buyers every decision, but also every reason. |
+| BL-15 | **A settings file for offline use**: `<parent folder>/<product>.legattice-settings.txt`, beside the clones ([on a developer's machine](#on-a-developers-machine)). Every offline command looks for it and reads: the path of the Legattice clone and the path of the ledger repository clone, both relative to `<parent folder>`; and the ledger repository's `owner/name`, with a comment on where it is recorded: the product repository's secret `LEGATTICE_LEDGER_REPOSITORY` (GitHub → the product → Settings → Secrets and variables → Actions). Plain `key = value` lines with `#` comments, read without any npm package. A missing file or path ends the command with a cheat sheet that shows the file to write. | One place for what is today a default (`../legattice`) or a command option, so a person or an agent finds both clones without guessing. The ledger's name stays out of the product: the file lies outside every repository. | GitHub never shows a secret's value again, so the secret only tells *where* the name was set; the name itself must be known from whoever set it up, or from the list of the owner's repositories. A file outside the repositories is not backed up by any of them. |
