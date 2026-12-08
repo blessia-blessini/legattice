@@ -79,11 +79,14 @@ time, or ScanCode reports any other error, the merge job fails and its results a
 
 ## What is kept between runs
 
-Every clean scan leaves one artifact behind, **`ort-store`**, and the next scan of the same
-repository takes it up — from any branch or tag. (A GitHub cache would not do: it belongs to the
+Every clean scan leaves one artifact behind, the **store** `ort-store_<owner>_<name>` of the scanned
+product (e.g. `ort-store_blessia-blessini_lattice`), and the next scan of the same product in the same
+repository takes it up — from any branch or tag. A repository that scans several products (Legattice:
+a manual run for a product, and its self-scan) keeps one store per product, so none takes up or hides
+another's. (A GitHub cache would not do: it belongs to the
 branch or tag that saved it, so every new release tag started empty.)
 
-| In `ort-store`                                                  | For                                                  |
+| In the store                                                    | For                                                  |
 | --------------------------------------------------------------- | ---------------------------------------------------- |
 | `cache/`: scan results, file lists, licence-file archive, package origins | a piece scanned once is never scanned again |
 | `timings/`: how long each piece took, and its size              | better guesses next time                             |
@@ -93,7 +96,7 @@ The store holds everything its run knew: the store it started from plus what it 
 re-run of the same run replaces its store. GitHub keeps an artifact 90 days at most; timings not seen
 for 180 days are dropped.
 
-**Which store is used.** The broker asks GitHub for the newest `ort-store` of the repository and
+**Which store is used.** The broker asks GitHub for the newest store of the product in the repository and
 takes it only from a run of that repository started by a push, by hand or by schedule — never from a
 fork or a pull request, whose author could put anything in it. It checks at most the 10 newest. The
 shards and the merge job then download that same store, so all jobs work from one snapshot.
@@ -162,7 +165,7 @@ Differences from a run started here:
 - **Legattice's code comes from `main` as it is when each job starts.** (Run here, it is the commit
   the run was started on.) **The ledger comes from its repository's default branch**, checked out
   when each job starts, so a re-run reads the decisions made in between.
-- **The store is the caller's**: the `ort-store` artifact belongs to the calling run, so a product's
+- **The store is the caller's**: the store artifact belongs to the calling run, so a product's
   first call finds none and scans everything (with 16 shards for Lattice, about 170 minutes of
   scanning spread over them). Each later call takes up the store of the one before, also across
   release tags.
@@ -175,7 +178,7 @@ Differences from a run started here:
 | `src/scan/plan.mjs`       | the guesses, the sharing out, the timings file                                                                                                                 |
 | `src/scan/sizes.mjs`      | asks the registries for archive sizes                                                                                                                          |
 | `src/scan/ort-config.mjs` | ORT's configuration, the same for every job                                                                                                                    |
-| `src/scan/store.mjs`      | the store of earlier results: which `ort-store` is trusted, whether it fits the scan, and the reason when everything is scanned again |
+| `src/scan/store.mjs`      | the store of earlier results: its name per product, which store is trusted, whether it fits the scan, and the reason when everything is scanned again |
 | `src/scan/cli.mjs`        | the commands the workflow calls                                                                                                                                |
 
 Node 24, nothing installed besides it. Tests: `npm test` (or `node --test`).

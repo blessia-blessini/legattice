@@ -88,7 +88,7 @@ function localFileStorage(directory, indent) {
  *   options do not change the findings, so stored results stay valid.
  * - All four storages live under STORAGE_ROOT: scan results, file lists,
  *   resolved provenances and the licence-file archive. Kept between runs
- *   (the "ort-store" artifact, store.mjs) and handed from the shards to
+ *   (the store artifact, store.mjs) and handed from the shards to
  *   the merge job; without the file lists
  *   and the archive the merge job would download every package again.
  */

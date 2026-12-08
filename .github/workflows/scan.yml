@@ -49,8 +49,10 @@
 #   them both are read from this repository. No output carries why a
 #   topic was decided or who decided: those stay in the ledger.
 #
-#   Earlier results come from the "ort-store" artifact of the newest
-#   clean scan of the same repository, from any branch or tag
+#   Earlier results come from the store artifact of the newest clean
+#   scan of the same product in the same repository, from any branch
+#   or tag: "ort-store_<owner>_<name>" of the scanned product, so the
+#   products scanned in one repository never mix their stores
 #   (src/scan/store.mjs). When none can be used, the broker warns and
 #   says why: everything is scanned again.
 #
@@ -62,7 +64,7 @@ name: Scan (ORT)
 
 permissions:
   contents: read
-  # Find and download the store of earlier results ("ort-store"). A calling
+  # Find and download the store of earlier results (store.mjs). A calling
   # workflow must grant it as well, or GitHub does not start this one.
   actions: read
 
@@ -94,7 +96,7 @@ on:
         type: boolean
         default: true
       fresh:
-        description: 'Scan everything again: do not use the earlier scan results (ort-store); the new ones are kept'
+        description: 'Scan everything again: do not use the store of earlier results; the new ones are kept'
         type: boolean
         default: false
       ledger:
@@ -158,8 +160,10 @@ jobs:
     timeout-minutes: 60
     outputs:
       shards: ${{ steps.plan.outputs.shards }}
-      # Run whose "ort-store" every job takes up; empty: none, scan all.
+      # Run whose store every job takes up; empty: none, scan all.
       store_run_id: ${{ steps.store.outputs.run_id }}
+      # Name of the product's store artifact, to download and to upload.
+      store_name: ${{ steps.store-find.outputs.name }}
     steps:
     - name: 100. Check out the product
       uses: actions/checkout@v6
@@ -246,8 +250,8 @@ jobs:
           echo "::endgroup::"
         done < out/managers.txt
 
-    # Earlier results: the newest "ort-store" artifact of this repository
-    # from a trusted run (push, by hand, schedule -- never a fork or a pull
+    # Earlier results: the newest store artifact of this product in this
+    # repository from a trusted run (push, by hand, schedule -- never a fork or a pull
     # request). A failed lookup only makes the scan slower: never an error.
     # With "fresh" none is looked for: everything is scanned again, and the
     # job summary says it was asked for.
@@ -258,18 +262,20 @@ jobs:
       env:
         GITHUB_TOKEN: ${{ github.token }}
         FRESH: ${{ inputs.fresh }}
+        PRODUCT_REPOSITORY: ${{ inputs.repository }}
       run: |
         set -euo pipefail
         fresh_arg=()
         [ "$FRESH" = "true" ] && fresh_arg=(--fresh)
-        node legattice/src/scan/cli.mjs store-find --out out/store-find.json "${fresh_arg[@]}"
+        node legattice/src/scan/cli.mjs store-find --product-repository "$PRODUCT_REPOSITORY" \
+          --out out/store-find.json "${fresh_arg[@]}"
 
     - name: 136. Download the earlier scan results
       if: inputs.scan && steps.store-find.outputs.run_id != ''
       continue-on-error: true
       uses: actions/download-artifact@v8
       with:
-        name: ort-store
+        name: ${{ steps.store-find.outputs.name }}
         run-id: ${{ steps.store-find.outputs.run_id }}
         github-token: ${{ github.token }}
         path: store-in
@@ -346,7 +352,7 @@ jobs:
       continue-on-error: true
       uses: actions/download-artifact@v8
       with:
-        name: ort-store
+        name: ${{ needs.broker.outputs.store_name }}
         run-id: ${{ needs.broker.outputs.store_run_id }}
         github-token: ${{ github.token }}
         path: .
@@ -451,7 +457,7 @@ jobs:
       continue-on-error: true
       uses: actions/download-artifact@v8
       with:
-        name: ort-store
+        name: ${{ needs.broker.outputs.store_name }}
         run-id: ${{ needs.broker.outputs.store_run_id }}
         github-token: ${{ github.token }}
         path: .
@@ -521,7 +527,7 @@ jobs:
       if: inputs.scan
       uses: actions/upload-artifact@v7
       with:
-        name: ort-store
+        name: ${{ needs.broker.outputs.store_name }}
         path: |
           cache/
           timings/

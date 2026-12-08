@@ -34,8 +34,8 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import {
-    annotation, checkStore, findStore, githubApi, MAX_CANDIDATES, REASONS, reasonText, renderStoreSummary,
-    STORE_ARTIFACT, STORE_FORMAT, storeDescription, TRUSTED_EVENTS,
+    annotation, API_TIMEOUT_MS, checkStore, findStore, githubApi, MAX_CANDIDATES, REASONS, reasonText, renderStoreSummary,
+    STORE_ARTIFACT, storeArtifactName, STORE_FORMAT, storeDescription, TRUSTED_EVENTS,
 } from '../../src/scan/store.mjs';
 
 const REPOSITORY = 'owner/product';
@@ -43,7 +43,7 @@ const REPO_ID = 7;
 const OPTIONS = '--copyright,--license';
 
 /** An artifact as GitHub lists it; `fork`: made by a run of another repository. */
-const artifact = (id, runId, { created = '2026-11-08T10:00:00Z', expired = false, fork = false, name = STORE_ARTIFACT } = {}) => ({
+const artifact = (id, runId, { created = '2026-11-08T10:00:00Z', expired = false, fork = false, name = storeArtifactName(REPOSITORY) } = {}) => ({
     id,
     name,
     expired,
@@ -64,16 +64,29 @@ function fakeApi({ artifacts = [], runs = {}, fail = null } = {}) {
     return { api, calls };
 }
 
+describe('storeArtifactName', () => {
+    it('names the store after the scanned product, one name per product', () => {
+        assert.equal(storeArtifactName('blessia-blessini/lattice'), `${STORE_ARTIFACT}_blessia-blessini_lattice`);
+        assert.notEqual(storeArtifactName('owner/a'), storeArtifactName('owner/b'));
+    });
+
+    it('refuses a product that is not owner/name', () => {
+        for (const bad of [undefined, '', 'product', 'owner/product/x', '../x/y']) {
+            assert.throws(() => storeArtifactName(bad), /not a repository/);
+        }
+    });
+});
+
 describe('findStore', () => {
     it('asks for the store artifact of the repository by name', async () => {
         const { api, calls } = fakeApi();
-        await findStore({ api, repository: REPOSITORY });
-        assert.equal(calls[0], `repos/${REPOSITORY}/actions/artifacts?name=${STORE_ARTIFACT}&per_page=100`);
+        await findStore({ api, repository: REPOSITORY, product: REPOSITORY });
+        assert.equal(calls[0], `repos/${REPOSITORY}/actions/artifacts?name=ort-store_owner_product&per_page=100`);
     });
 
     it('says when there is no store at all', async () => {
         const { api } = fakeApi({ artifacts: [artifact(1, 10, { name: 'plan' })] });
-        assert.deepEqual(await findStore({ api, repository: REPOSITORY }), { found: null, reason: REASONS.NONE, detail: {} });
+        assert.deepEqual(await findStore({ api, repository: REPOSITORY, product: REPOSITORY }), { found: null, reason: REASONS.NONE, detail: {} });
     });
 
     it('says when every store has expired, naming the newest', async () => {
@@ -81,7 +94,7 @@ describe('findStore', () => {
             artifact(1, 10, { expired: true, created: '2026-05-01T08:00:00Z' }),
             artifact(2, 11, { expired: true, created: '2026-06-02T08:00:00Z' }),
         ] });
-        assert.deepEqual(await findStore({ api, repository: REPOSITORY }),
+        assert.deepEqual(await findStore({ api, repository: REPOSITORY, product: REPOSITORY }),
             { found: null, reason: REASONS.EXPIRED, detail: { newest: '2026-06-02T08:00:00Z' } });
     });
 
@@ -95,7 +108,7 @@ describe('findStore', () => {
             ],
             runs: { 13: { event: 'pull_request', head_branch: 'feature' } },
         });
-        const { found, reason, detail } = await findStore({ api, repository: REPOSITORY });
+        const { found, reason, detail } = await findStore({ api, repository: REPOSITORY, product: REPOSITORY });
         assert.equal(reason, null);
         assert.deepEqual(found, {
             runId: 11, artifactId: 2, createdAt: '2026-11-03T00:00:00Z', event: 'push', ref: 'tag-11',
@@ -107,7 +120,7 @@ describe('findStore', () => {
     it('trusts exactly the events someone with write access starts', async () => {
         for (const event of ['push', 'workflow_dispatch', 'schedule', 'pull_request', 'pull_request_target', 'workflow_run']) {
             const { api } = fakeApi({ artifacts: [artifact(1, 10)], runs: { 10: { event } } });
-            const { found } = await findStore({ api, repository: REPOSITORY });
+            const { found } = await findStore({ api, repository: REPOSITORY, product: REPOSITORY });
             assert.equal(found !== null, TRUSTED_EVENTS.includes(event), event);
         }
     });
@@ -117,7 +130,7 @@ describe('findStore', () => {
         delete unknown.workflow_run.head_repository_id;
         delete unknown.workflow_run.repository_id;
         const { api } = fakeApi({ artifacts: [unknown] });
-        assert.equal((await findStore({ api, repository: REPOSITORY })).reason, REASONS.UNTRUSTED);
+        assert.equal((await findStore({ api, repository: REPOSITORY, product: REPOSITORY })).reason, REASONS.UNTRUSTED);
     });
 
     it('gives up after MAX_CANDIDATES untrusted stores, one request each', async () => {
@@ -125,14 +138,25 @@ describe('findStore', () => {
             artifact(i + 1, 100 + i, { created: `2026-11-${String(10 + i).padStart(2, '0')}T00:00:00Z` }));
         const runs = Object.fromEntries(artifacts.map((a) => [a.workflow_run.id, { event: 'pull_request' }]));
         const { api, calls } = fakeApi({ artifacts, runs });
-        assert.deepEqual(await findStore({ api, repository: REPOSITORY }),
+        assert.deepEqual(await findStore({ api, repository: REPOSITORY, product: REPOSITORY }),
             { found: null, reason: REASONS.UNTRUSTED, detail: { skipped: MAX_CANDIDATES } });
         assert.equal(calls.length, 1 + MAX_CANDIDATES);
     });
 
+    it('takes no store of another product made in the same repository', async () => {
+        const other = artifact(1, 10, { created: '2026-11-09T10:00:00Z', name: storeArtifactName('owner/other') });
+        const own = artifact(2, 20);
+        const { api } = fakeApi({ artifacts: [other, own] });
+        const { found } = await findStore({ api, repository: REPOSITORY, product: REPOSITORY });
+        assert.equal(found.runId, 20);
+        const none = await findStore({ api: fakeApi({ artifacts: [other] }).api, repository: REPOSITORY, product: REPOSITORY });
+        assert.equal(none.reason, REASONS.NONE);
+    });
+
     it('passes API failures on, and refuses a repository that is not owner/name', async () => {
-        await assert.rejects(findStore({ api: fakeApi({ fail: 'artifacts' }).api, repository: REPOSITORY }), /HTTP 403/);
-        await assert.rejects(findStore({ api: fakeApi().api, repository: 'owner/product/../x' }), /not a repository/);
+        await assert.rejects(findStore({ api: fakeApi({ fail: 'artifacts' }).api, repository: REPOSITORY, product: REPOSITORY }), /HTTP 403/);
+        await assert.rejects(findStore({ api: fakeApi().api, repository: 'owner/product/../x', product: REPOSITORY }), /not a repository/);
+        await assert.rejects(findStore({ api: fakeApi().api, repository: REPOSITORY, product: 'x' }), /not a repository/);
     });
 });
 
@@ -155,6 +179,18 @@ describe('githubApi', () => {
         const api = githubApi({ env: { GITHUB_TOKEN: 'secret-token' }, fetchImpl });
         await assert.rejects(api('repos/o/p/actions/runs/1'),
             (e) => /repos\/o\/p\/actions\/runs\/1: HTTP 403/.test(e.message) && !e.message.includes('secret-token'));
+    });
+
+    it('gives every request a time limit, and fails when it is reached', async () => {
+        let signal;
+        const api = githubApi({ env: {}, fetchImpl: async (url, init) => { signal = init.signal; return { ok: true, json: async () => ({}) }; } });
+        await api('x');
+        assert.ok(signal instanceof AbortSignal);
+        assert.equal(API_TIMEOUT_MS, 30_000);
+        const hanging = (url, init) => new Promise((resolve, reject) => {
+            init.signal.addEventListener('abort', () => reject(init.signal.reason));
+        });
+        await assert.rejects(githubApi({ env: {}, fetchImpl: hanging, timeoutMs: 20 })('x'), { name: 'TimeoutError' });
     });
 
     it('works without a token, against api.github.com', async () => {
@@ -204,6 +240,13 @@ describe('explaining a full scan', () => {
             [{ reason: 'something-new' }, /\(something-new\)/],
         ];
         for (const [status, expected] of cases) assert.match(reasonText(status), expected, status.reason);
+    });
+
+    it('names the scanned product when the scans run in another repository', () => {
+        assert.match(reasonText({ reason: REASONS.NONE, repository: 'owner/scanner', product: REPOSITORY }),
+            /no earlier scan results of owner\/product were found in owner\/scanner/);
+        assert.match(reasonText({ reason: REASONS.NONE, repository: REPOSITORY, product: REPOSITORY }),
+            /no earlier scan results were found in owner\/product/);
     });
 
     it('warns in the summary when nothing is reused', () => {

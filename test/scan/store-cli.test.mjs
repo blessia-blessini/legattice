@@ -39,7 +39,7 @@ import { after, before, describe, it } from 'node:test';
 
 import { main, UsageError } from '../../src/scan/cli.mjs';
 import { SCANCODE_OPTIONS } from '../../src/scan/ort-config.mjs';
-import { REASONS, STORE_ARTIFACT } from '../../src/scan/store.mjs';
+import { REASONS, storeArtifactName } from '../../src/scan/store.mjs';
 
 const NOW = '2026-11-12T09:30:00.000Z';
 const REPOSITORY = 'owner/product';
@@ -70,7 +70,7 @@ function harness(name, { api = null } = {}) {
 
 /** A GitHub API with one store, made by push run 300. */
 const oneStore = async (route) => (route.includes('/actions/artifacts')
-    ? { artifacts: [{ id: 9, name: STORE_ARTIFACT, expired: false, created_at: '2026-11-08T23:10:00Z',
+    ? { artifacts: [{ id: 9, name: storeArtifactName(REPOSITORY), expired: false, created_at: '2026-11-08T23:10:00Z',
         workflow_run: { id: 300, repository_id: 1, head_repository_id: 1, head_branch: 'v0.3.57' } }] }
     : { event: 'push', head_branch: 'v0.3.57', html_url: `https://github.com/${REPOSITORY}/actions/runs/300` });
 
@@ -101,11 +101,35 @@ describe('store steps', () => {
 
     it('store-find: names the run whose store to download', async () => {
         const h = harness('find', { api: oneStore });
-        await main(['store-find', '--out', at('find.json')], h.deps);
-        assert.equal(h.output(), 'run_id=300\n');
+        await main(['store-find', '--product-repository', REPOSITORY, '--out', at('find.json')], h.deps);
+        assert.equal(h.output(), 'run_id=300\nname=ort-store_owner_product\n');
         const find = read(at('find.json'));
         assert.equal(find.repository, REPOSITORY);
+        assert.equal(find.product, REPOSITORY);
         assert.equal(find.found.runId, 300);
+    });
+
+    it('store-find and store-use: another product scanned here finds no store, and the summary names it', async () => {
+        const h = harness('other', { api: oneStore });
+        await main(['store-find', '--product-repository', 'owner/other', '--out', at('find-other.json')], h.deps);
+        assert.equal(h.output(), 'run_id=\nname=ort-store_owner_other\n');
+        assert.equal(read(at('find-other.json')).product, 'owner/other');
+        const use = harness('other-use');
+        await main(['store-use', '--find', at('find-other.json'), '--store-dir', at('other-dir'), '--ort-version', '97.2.0',
+            '--out', at('status-other.json')], use.deps);
+        assert.equal(read(at('status-other.json')).product, 'owner/other');
+        assert.match(use.summary(), /no earlier scan results of owner\/other were found in owner\/product/);
+    });
+
+    it('store-use: a store-find.json without product (an older broker) still reads', async () => {
+        const old = { ...read(at('find-other.json')) };
+        delete old.product;
+        fs.writeFileSync(at('find-noproduct.json'), JSON.stringify(old));
+        const use = harness('noproduct-use');
+        await main(['store-use', '--find', at('find-noproduct.json'), '--store-dir', at('noproduct-dir'), '--ort-version', '97.2.0',
+            '--out', at('status-noproduct.json')], use.deps);
+        assert.equal(read(at('status-noproduct.json')).product, null);
+        assert.match(use.summary(), /no earlier scan results were found in owner\/product/);
     });
 
     it('store-use: takes up a store that fits, and says where it came from', async () => {
@@ -118,7 +142,7 @@ describe('store steps', () => {
         assert.ok(!h.logged.some((l) => l.startsWith('::warning')));
         assert.ok(fs.existsSync(at('store-in', 'timings', 'timings.json')), 'kept for the plan');
         const status = read(at('status.json'));
-        assert.deepEqual([status.used, status.reason, status.startedAt], [true, null, NOW]);
+        assert.deepEqual([status.used, status.reason, status.startedAt, status.product], [true, null, NOW, REPOSITORY]);
     });
 
     it('store-use: rejects a store of another ORT version, removes it and warns why', async () => {
@@ -152,8 +176,8 @@ describe('store steps', () => {
     it('store-find: a failed lookup is a reason, not an error; store-use warns with it', async () => {
         const failing = async () => { throw new Error('GitHub API repos/owner/product/actions/artifacts: HTTP 403'); };
         const h = harness('fail', { api: failing });
-        await main(['store-find', '--out', at('find-fail.json')], h.deps);
-        assert.equal(h.output(), 'run_id=\n');
+        await main(['store-find', '--product-repository', REPOSITORY, '--out', at('find-fail.json')], h.deps);
+        assert.equal(h.output(), 'run_id=\nname=ort-store_owner_product\n');
         assert.equal(read(at('find-fail.json')).reason, REASONS.LOOKUP_FAILED);
 
         const use = harness('fail-use');
@@ -164,7 +188,7 @@ describe('store steps', () => {
 
     it('store-find: no store at all is said plainly', async () => {
         const h = harness('none', { api: async () => ({ artifacts: [] }) });
-        await main(['store-find', '--out', at('find-none.json')], h.deps);
+        await main(['store-find', '--product-repository', REPOSITORY, '--out', at('find-none.json')], h.deps);
         const use = harness('none-use');
         await main(['store-use', '--find', at('find-none.json'), '--store-dir', at('none-dir'), '--ort-version', '97.2.0',
             '--out', at('status-none.json')], use.deps);
@@ -174,9 +198,9 @@ describe('store steps', () => {
     it('store-find --fresh: asks GitHub nothing, and store-use says the full scan was asked for', async () => {
         const asked = [];
         const h = harness('fresh', { api: async (route) => { asked.push(route); return oneStore(route); } });
-        await main(['store-find', '--fresh', '--out', at('find-fresh.json')], h.deps);
+        await main(['store-find', '--product-repository', REPOSITORY, '--fresh', '--out', at('find-fresh.json')], h.deps);
         assert.deepEqual(asked, []);
-        assert.equal(h.output(), 'run_id=\n');
+        assert.equal(h.output(), 'run_id=\nname=ort-store_owner_product\n');
         assert.equal(read(at('find-fresh.json')).reason, REASONS.ASKED);
 
         const use = harness('fresh-use');
@@ -190,6 +214,12 @@ describe('store steps', () => {
     it('store-find: needs GITHUB_REPOSITORY as owner/name', async () => {
         const h = harness('norepo', { api: oneStore });
         delete h.env.GITHUB_REPOSITORY;
-        await assert.rejects(main(['store-find', '--out', at('x.json')], h.deps), UsageError);
+        await assert.rejects(main(['store-find', '--product-repository', REPOSITORY, '--out', at('x.json')], h.deps), UsageError);
+    });
+
+    it('store-find: needs the scanned product as owner/name', async () => {
+        const h = harness('noproduct', { api: oneStore });
+        await assert.rejects(main(['store-find', '--out', at('y.json')], h.deps), UsageError);
+        await assert.rejects(main(['store-find', '--product-repository', 'product', '--out', at('y.json')], h.deps), UsageError);
     });
 });

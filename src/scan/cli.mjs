@@ -44,10 +44,13 @@
 //            [--store-status F]          the updated timings file; with
 //                                        the store status, also how many
 //                                        results this run scanned
-//   store-find --out F [--fresh]         the newest trusted store of
+//   store-find --out F --product-repository R [--fresh]
+//                                        the newest trusted store of
 //                                        earlier results (store.mjs) of
-//                                        GITHUB_REPOSITORY; GitHub output
-//                                        "run_id" (empty: none); --fresh:
+//                                        product R in GITHUB_REPOSITORY;
+//                                        GitHub outputs "run_id" (empty:
+//                                        none) and "name" (the store
+//                                        artifact's name); --fresh:
 //                                        none is looked for (a scan of
 //                                        everything was asked for)
 //   store-use  --find F --store-dir D --ort-version V --out F
@@ -147,7 +150,7 @@ import { mergeTimings, planScan, renderPlanSummary, shardRuns } from './plan.mjs
 import { probeSizes } from './sizes.mjs';
 import {
     annotation, checkStore, findStore, githubApi, isRepository, REASONS, reasonText, renderStoreSummary, STORE_FILE,
-    STORE_FORMAT, storeDescription,
+    storeArtifactName, STORE_FORMAT, storeDescription,
 } from './store.mjs';
 import {
     applyLedger, blockingTopics, checkEntry, checkLedger, draftEntry, draftFileName, emptyLedger, fillDraft, isDate, isSigned,
@@ -392,24 +395,26 @@ function storeOutcomeLine(status, measured) {
  * up: the run asked for everything to be scanned again (reason ASKED).
  */
 async function commandStoreFind(values, { env, log, github }) {
-    requireOptions(values, ['out']);
+    requireOptions(values, ['out', 'product-repository']);
     const repository = env.GITHUB_REPOSITORY;
     if (!isRepository(repository)) throw new UsageError(`GITHUB_REPOSITORY must be owner/name, not ${repository ?? '(unset)'}`);
+    const product = values['product-repository'];
+    if (!isRepository(product)) throw new UsageError(`--product-repository must be owner/name, not ${product}`);
     let result;
     if (values.fresh) {
         result = { found: null, reason: REASONS.ASKED, detail: {} };
     } else {
         try {
-            result = await findStore({ api: github ?? githubApi({ env }), repository });
+            result = await findStore({ api: github ?? githubApi({ env }), repository, product });
         } catch (e) {
             result = { found: null, reason: REASONS.LOOKUP_FAILED, detail: { message: e.message } };
         }
     }
-    writeJson(values.out, { format: STORE_FORMAT, repository, ...result });
+    writeJson(values.out, { format: STORE_FORMAT, repository, product, ...result });
     log(result.found
         ? `earlier scan results: run ${result.found.runId} (${result.found.event}, ${result.found.ref ?? 'no ref'})`
         : `no earlier scan results: ${result.reason}`);
-    appendGitHub(env, 'GITHUB_OUTPUT', `run_id=${result.found?.runId ?? ''}\n`);
+    appendGitHub(env, 'GITHUB_OUTPUT', `run_id=${result.found?.runId ?? ''}\nname=${storeArtifactName(product)}\n`);
 }
 // commandStoreFind END ****************************************
 
@@ -448,7 +453,7 @@ function commandStoreUse(values, { env, log, now }) {
     }
     const used = run !== null && reason === null;
     if (!used) fs.rmSync(storeDir, { recursive: true, force: true });
-    const status = { format: STORE_FORMAT, startedAt: now(), repository: find.repository ?? null, used, run, reason, detail };
+    const status = { format: STORE_FORMAT, startedAt: now(), repository: find.repository ?? null, product: find.product ?? null, used, run, reason, detail };
     writeJson(values.out, status);
     const summary = renderStoreSummary(status);
     log(summary);

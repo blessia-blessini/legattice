@@ -26,7 +26,8 @@
 // END OF NOTE
 
 //**************************************************************
-// The store of earlier scan results: one artifact, "ort-store",
+// The store of earlier scan results: one artifact per scanned product,
+// "ort-store_<owner>_<name>" (storeArtifactName),
 // that every clean scan leaves behind and the next scan takes up.
 //
 // An artifact, not the GitHub cache: a cache is bound to the
@@ -43,7 +44,10 @@
 // in the job summary: the scan then takes much longer.
 //**************************************************************
 
-/** Name of the artifact. One name for every ORT version: store.json says which made it. */
+/**
+ * Start of the artifact's name; storeArtifactName adds the product. One name
+ * for every ORT version: store.json says which made it.
+ */
 export const STORE_ARTIFACT = 'ort-store';
 
 /** The description inside the artifact, next to cache/ and timings/. */
@@ -60,6 +64,9 @@ export const MAX_CANDIDATES = 10;
 
 /** Days GitHub keeps an artifact of a public repository at most. */
 export const STORE_KEPT_DAYS = 90;
+
+/** Most time one GitHub API request may take; then the lookup fails (only slower, never an error). */
+export const API_TIMEOUT_MS = 30_000;
 
 /** Why no store was used. */
 export const REASONS = Object.freeze({
@@ -86,14 +93,33 @@ export const isRepository = (value) => typeof value === 'string' && REPOSITORY_R
 
 
 //**************************************************************
+// storeArtifactName
+//**************************************************************
+/**
+ * Name of the store artifact of the scanned product "owner/name":
+ * "ort-store_owner_name". One repository can scan several products (a
+ * manual run in Legattice, Legattice's self-scan): each keeps its own
+ * store, so one never takes up or hides another's. "_" separates, as a
+ * GitHub owner name holds none.
+ */
+export function storeArtifactName(product) {
+    if (!isRepository(product)) throw new Error(`not a repository: ${product}`);
+    const [owner, name] = product.split('/');
+    return `${STORE_ARTIFACT}_${owner}_${name}`;
+}
+// storeArtifactName END ***************************************
+
+
+//**************************************************************
 // githubApi
 //**************************************************************
 /**
  * A function route -> parsed JSON for the GitHub REST API, with the
- * token of the run (GITHUB_TOKEN). Fails on any answer but 2xx; the
- * message names the route and the status, never the token.
+ * token of the run (GITHUB_TOKEN). Fails on any answer but 2xx, and on a
+ * request that takes longer than `timeoutMs`; the message names the route
+ * and the status, never the token.
  */
-export function githubApi({ env, fetchImpl = fetch }) {
+export function githubApi({ env, fetchImpl = fetch, timeoutMs = API_TIMEOUT_MS }) {
     const base = (env.GITHUB_API_URL || 'https://api.github.com').replace(/\/+$/, '');
     const headers = {
         Accept: 'application/vnd.github+json',
@@ -102,7 +128,7 @@ export function githubApi({ env, fetchImpl = fetch }) {
         ...(env.GITHUB_TOKEN ? { Authorization: `Bearer ${env.GITHUB_TOKEN}` } : {}),
     };
     return async (route) => {
-        const response = await fetchImpl(`${base}/${route}`, { headers });
+        const response = await fetchImpl(`${base}/${route}`, { headers, signal: AbortSignal.timeout(timeoutMs) });
         if (!response.ok) throw new Error(`GitHub API ${route}: HTTP ${response.status}`);
         return response.json();
     };
@@ -129,7 +155,8 @@ function isOwnRepositoryRun(workflowRun) {
 // findStore
 //**************************************************************
 /**
- * The newest trusted store of `repository`, asked through `api` (see
+ * The newest trusted store of the scanned `product` among the artifacts
+ * of `repository` (where the scans ran), asked through `api` (see
  * githubApi): { found, reason, detail }.
  *
  * - found: { runId, artifactId, createdAt, event, ref, url }, reason null;
@@ -140,11 +167,12 @@ function isOwnRepositoryRun(workflowRun) {
  *
  * API failures are thrown: the caller reports them as LOOKUP_FAILED.
  */
-export async function findStore({ api, repository }) {
+export async function findStore({ api, repository, product }) {
     if (!isRepository(repository)) throw new Error(`not a repository: ${repository}`);
-    const list = await api(`repos/${repository}/actions/artifacts?name=${STORE_ARTIFACT}&per_page=100`);
+    const name = storeArtifactName(product);
+    const list = await api(`repos/${repository}/actions/artifacts?name=${name}&per_page=100`);
     const stores = (Array.isArray(list?.artifacts) ? list.artifacts : [])
-        .filter((a) => a?.name === STORE_ARTIFACT)
+        .filter((a) => a?.name === name)
         .sort((a, b) => (Date.parse(b.created_at) || 0) - (Date.parse(a.created_at) || 0));
     if (stores.length === 0) return { found: null, reason: REASONS.NONE, detail: {} };
 
@@ -231,11 +259,16 @@ const runLink = (run) => (run?.url ? `[run ${run.runId}](${run.url})` : `run ${r
 //**************************************************************
 // reasonText
 //**************************************************************
-/** Why no store was used, as one sentence (Markdown). */
-export function reasonText({ reason, detail = {}, run = null, repository = '' }) {
+/**
+ * Why no store was used, as one sentence (Markdown). `repository`: where
+ * the scans run; `product`: what was scanned, named when it differs.
+ */
+export function reasonText({ reason, detail = {}, run = null, repository = '', product = '' }) {
     switch (reason) {
-        case REASONS.NONE:
-            return `no earlier scan results were found in ${repository || 'this repository'}: this is its first scan, or none was kept.`;
+        case REASONS.NONE: {
+            const of = product && product !== repository ? ` of ${product}` : '';
+            return `no earlier scan results${of} were found in ${repository || 'this repository'}: this is its first scan, or none was kept.`;
+        }
         case REASONS.ASKED:
             return 'a scan of everything was asked for by this run (input `fresh`; in Lattice: ForceDeepScan),'
                 + ' so the earlier scan results are not used.';
@@ -268,7 +301,7 @@ export function reasonText({ reason, detail = {}, run = null, repository = '' })
 //**************************************************************
 /**
  * The job summary section for a store status ({ used, run, reason,
- * detail, repository }): where the earlier results came from, or a
+ * detail, repository, product }): where the earlier results came from, or a
  * warning that everything is scanned again, and why.
  */
 export function renderStoreSummary(status) {
