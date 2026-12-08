@@ -108,8 +108,9 @@ on:
         default: none
   # Called from a product's own build (Lattice's release build, docs/scan.md):
   # the same inputs; the results are an artifact of the calling run. The
-  # defaults of repository_config and ledger are paths in this repository,
-  # for a caller that passes no ledger repository yet.
+  # defaults of repository_config and ledger are paths in the ledger
+  # repository (secret ledger_repository); without that secret, in this
+  # repository (see the head of this file).
   workflow_call:
     secrets:
       ledger_repository:

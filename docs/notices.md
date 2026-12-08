@@ -113,8 +113,9 @@ Each distinct text appears once at the end, under an anchor derived from its con
 
 ## notices.json
 
-The same content as data, for a product's own checks (its licence gate reads `evaluation`; its
-other outputs reuse the texts):
+The same content as data, for the checks a product still makes itself until they move into Legattice
+(BL-12 in [requirements.md](requirements.md#7-backlog--possible-improvements)): a licence gate reads
+`evaluation`, other outputs reuse the texts:
 
 | Field | What |
 |---|---|
