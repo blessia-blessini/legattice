@@ -34,18 +34,26 @@
 #   when it wants its notices; it never depends on Legattice:
 #
 #     - uses: actions/checkout@v6            # the product
-#     - uses: blessia-blessini/legattice/.github/actions/notices@main
+#     - uses: blessia-blessini/legattice@v1
 #       timeout-minutes: 20
 #       with:
 #         additions: results/topics/notice-additions.json   # optional
 #
-#   Needs, from the job: the product checked out at `product`;
+#   Needs, from the job: the product checked out at the workspace
+#   root (or at the folder given as `product`);
 #   cargo on PATH for a Cargo product (`cargo metadata` downloads
 #   the crate sources it reads); for an npm product its packages
 #   installed (`npm ci --ignore-scripts`).
+#
+#   The one action at the repository root: the one GitHub Marketplace
+#   lists (docs/requirements.md#versions).
 ################################################################
-name: Product notices
-description: Write (or check) a product's third-party notices with Legattice, from its lock files and its ledger's notice additions
+name: Legattice third-party notices
+description: Write or check a product's third-party licence notices from its lock files, with licence texts and source links
+author: Blessia Blessini
+branding:
+  icon: file-text
+  color: blue
 
 inputs:
   product:
@@ -80,7 +88,7 @@ runs:
     - name: Notices
       shell: bash
       env:
-        CLI: ${{ github.action_path }}/../../../src/scan/cli.mjs
+        CLI: ${{ github.action_path }}/src/scan/cli.mjs
         PRODUCT: ${{ inputs.product }}
         CONFIG: ${{ inputs.config }}
         ADDITIONS: ${{ inputs.additions }}

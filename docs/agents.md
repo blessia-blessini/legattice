@@ -7,8 +7,8 @@ in [requirements.md](requirements.md), the details in the pages it links.
 
 The three clones sit side by side, and the product calls Legattice by path from its own folder:
 [On a developer's machine](requirements.md#on-a-developers-machine); the notices command and its
-options: [notices.md](notices.md). In CI the product checks Legattice out, or calls `blessia-blessini/legattice/.github/workflows/scan.yml@main`
-and `blessia-blessini/legattice/.github/actions/notices@main`.
+options: [notices.md](notices.md). In CI the product checks Legattice out at a version tag (`v1`), or calls `blessia-blessini/legattice/.github/workflows/scan.yml@v1`
+and the notices action `blessia-blessini/legattice@v1` (a version tag, never a branch: LGT-REQ-16).
 
 ## Rules
 
@@ -17,7 +17,7 @@ and `blessia-blessini/legattice/.github/actions/notices@main`.
    add to it.
 2. **A new case goes to Legattice, not into the product** (LGT-REQ-13). If the product needs something
    Legattice cannot do yet, stop and propose a generic change to Legattice, configured by the product.
-   No copy in the product, no workaround "for now". Legattice's change reaches `main` first (without
+   No copy in the product, no workaround "for now". Legattice's change reaches a release tag first (without
    write access to Legattice: as an issue or a pull request there); the product then switches to it
    and removes what it no longer needs.
 3. **Loose coupling** (LGT-REQ-02). Call Legattice by path or by workflow reference at the moment it
@@ -33,7 +33,7 @@ and `blessia-blessini/legattice/.github/actions/notices@main`.
    outputs are regenerated with the command, then committed.
 7. **No private data in public places.** The ledger repository may be private: do not name it in a
    public product, and never copy a decision's `rationale` or `decidedBy` into one (LGT-REQ-04).
-8. **Every call has a time limit.** A workflow step that runs the action `notices` sets
+8. **Every call has a time limit.** A workflow step that runs the notices action sets
    `timeout-minutes`; a script that runs the command line passes a time limit to its process call
    (for example `timeout` of Node's `spawnSync`). The jobs of `scan.yml` set their own limits.
 9. **Cheat sheets for people** (LGT-REQ-10). When a person must act, give the terminal, the folder and

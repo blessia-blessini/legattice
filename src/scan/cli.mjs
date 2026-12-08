@@ -114,7 +114,7 @@
 //                                        already in O is kept, never
 //                                        overwritten.
 //
-// A product's notices, run by the product (CI: .github/actions/notices;
+// A product's notices, run by the product (CI: the action.yml at the repository root;
 // by hand: this file by its path):
 //
 //   notices --product P [--config F] [--additions F] [--out-dir D]

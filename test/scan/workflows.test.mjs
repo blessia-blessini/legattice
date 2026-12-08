@@ -1,0 +1,119 @@
+// LEGAL NOTE:
+// LEGATTICE (tm) - FOSS scans and the ledger of what they leave open
+// Copyright (C) 2026 Owner of blessini.com (a.k.a Blessia)
+// email: blessia AT blessini.com
+// Dual-licensed: AGPL-3.0-or-later (notice below) or a commercial licence,
+// see README.md, section LICENSING.
+// LEGATTICE is a trademark of the owner of blessini.com. Neither licence grants
+// any right to the name; see README.md, section TRADEMARKS.
+//
+// GNU AFFERO GENERAL PUBLIC LICENSE V3 NOTICE:
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU Affero General Public License as
+// published by the Free Software Foundation, either version 3 of the
+// License, or (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU Affero General Public License for more details.
+//
+// You should have received a copy of the GNU Affero General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+//
+// See LICENSE file in GitHub root folder of the repository.
+// END OF NOTE
+
+// LGT-REQ-16: a product calls a version tag, and a called scan runs
+// Legattice's code from the commit of the workflow the product called.
+
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const read = (...parts) => fs.readFileSync(path.join(ROOT, ...parts), 'utf8').replace(/\r\n/g, '\n');
+
+/**
+ * The steps of a workflow file, as text: split at each list item at
+ * step indentation (4 spaces) that starts with a key (`- name:`,
+ * `- uses:`, ...), so a step without a name is a block of its own and
+ * a deeper list (a `with:` value, a script line) never splits a step.
+ */
+const steps = (yaml) => yaml.split(/\n {4}- (?=[a-z_-]+:)/).slice(1);
+
+/**
+ * `key: value` on a line of its own, trailing blanks and a comment
+ * allowed; also as the first or last line of a step's text.
+ */
+const keyLine = (key, value) => new RegExp(`(?:^|\\n)\\s*${key}: ${value}[ \\t]*(?:#.*)?(?:\\n|$)`);
+
+/** Every file a product reads to learn how to call Legattice. */
+const CALLER_DOCS = [
+    ['README.md'],
+    ['docs', 'agents.md'], ['docs', 'ledger.md'], ['docs', 'notices.md'],
+    ['docs', 'requirements.md'], ['docs', 'scan.md'], ['docs', 'topics.md'],
+    ['action.yml'],
+];
+
+
+describe('scan.yml', () => {
+    const checkouts = steps(read('.github', 'workflows', 'scan.yml'))
+        .filter((step) => keyLine('path', 'legattice').test(step));
+
+    it('checks Legattice out in every job', () => {
+        assert.equal(checkouts.length, 3);
+    });
+
+    it('checks out the repository and commit of the called workflow, never a branch', () => {
+        for (const step of checkouts) {
+            assert.match(step, keyLine('repository', '\\$\\{\\{ job\\.workflow_repository \\}\\}'), step);
+            assert.match(step, keyLine('ref', '\\$\\{\\{ job\\.workflow_sha \\}\\}'), step);
+        }
+    });
+});
+
+
+describe('how products are told to call Legattice', () => {
+    it('names a version tag, never @main', () => {
+        for (const parts of CALLER_DOCS) {
+            const text = read(...parts);
+            assert.doesNotMatch(text, /legattice(?:\/\.github\/[^\s`]+)?@main\b/, parts.join('/'));
+            // Shorthand such as `uses: …/scan.yml@main` too.
+            assert.doesNotMatch(text, /scan\.yml@main\b/, parts.join('/'));
+        }
+    });
+
+    it('names @v1 for the workflow and the notices action at the root', () => {
+        const text = CALLER_DOCS.map((parts) => read(...parts)).join('\n');
+        assert.match(text, /blessia-blessini\/legattice\/\.github\/workflows\/scan\.yml@v1\b/);
+        assert.match(text, /blessia-blessini\/legattice@v1\b/);
+        assert.doesNotMatch(text, /\.github\/actions\/notices/, 'the notices action moved to the root');
+    });
+});
+
+
+// GitHub Marketplace lists only the action at the repository root
+// (docs/requirements.md#versions).
+describe('action.yml at the repository root', () => {
+    const yaml = read('action.yml');
+
+    it('has what a Marketplace listing needs: name, description, branding', () => {
+        assert.match(yaml, /^name: \S.*$/m);
+        const description = yaml.match(/^description: (.+)$/m)?.[1] ?? '';
+        assert.ok(description.length > 0 && description.length <= 125, description);
+        assert.match(yaml, /^branding:\n {2}icon: [a-z-]+\n {2}color: [a-z]+$/m);
+    });
+
+    it('runs the CLI of its own copy, which exists at that path', () => {
+        assert.match(yaml, /\$\{\{ github\.action_path \}\}\/src\/scan\/cli\.mjs/);
+        assert.ok(fs.existsSync(path.join(ROOT, 'src', 'scan', 'cli.mjs')));
+    });
+
+    it('is the only action metadata file at the root', () => {
+        assert.ok(!fs.existsSync(path.join(ROOT, 'action.yaml')));
+    });
+});

@@ -46,7 +46,7 @@
 // to be a false positive is therefore never printed.
 //
 // Legattice is called, never imported: a product names this command
-// (or .github/actions/notices) when it wants its notices.
+// (or the action at the repository root) when it wants its notices.
 //**************************************************************
 
 import fs from 'node:fs';

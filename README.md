@@ -9,6 +9,20 @@ copyleft obligation, a conflict with the product's own licence. A person closes 
 written decision, approved like any other change in Git. A closed topic reopens on its own when the
 evidence it was decided on changes, or when its decision expires.
 
+## Use it
+
+In a product's GitHub workflow, after checking the product out — its third-party notices:
+
+```yaml
+- uses: blessia-blessini/legattice@v1
+  timeout-minutes: 20
+```
+
+The scan (ORT and ScanCode, the open topics, the ledger) is a reusable workflow, called as a job:
+`uses: blessia-blessini/legattice/.github/workflows/scan.yml@v1`. Inputs, secrets and a full example:
+[notices](docs/notices.md), [scan](docs/scan.md#called-from-a-products-build). Versions:
+[docs/requirements.md](docs/requirements.md#versions).
+
 **Overview** — what Legattice does, how a product is attached, how a scan runs, and what depends on
 what: [docs/requirements.md](docs/requirements.md). For an AI agent working in a product that uses
 Legattice: [docs/agents.md](docs/agents.md).
@@ -18,11 +32,11 @@ The scanning itself is done by existing open-source tools — the
 [ScanCode](https://github.com/aboutcode-org/scancode-toolkit), run as separate programs. Legattice
 adds the part around them: the product definition, the ledger of decisions, and the follow-up.
 
-> **Status:** early — nothing to install yet. What runs today is the scan: the workflow
+> **Status:** early, and nothing to install: a product calls Legattice. Two parts run today. The workflow
 > **Scan (ORT)** finds a product's package managers by itself and spreads the ScanCode work over
 > many jobs at once ([how it works](docs/scan.md)), then lists the **open topics** — the findings a
 > person must decide ([which and why](docs/topics.md)) — and checks them against the **ledger**, the
-> decisions people wrote down ([how](docs/ledger.md)). The action **Product notices** (command
+> decisions people wrote down ([how](docs/ledger.md)). The action **Legattice third-party notices** (command
 > `notices`) writes a product's third-party notices from its lock files and those decisions
 > ([how](docs/notices.md)).
 >

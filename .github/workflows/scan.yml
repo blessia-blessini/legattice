@@ -137,12 +137,11 @@ on:
         value: ${{ jobs.merge.outputs.results_artifact }}
 
 env:
-  # Legattice itself -- its code and its ledger. Named explicitly: in a run
-  # called from another repository, a plain checkout would fetch the caller.
-  # Called, it is Legattice's main as it is when the job starts, so a re-run
-  # after a decision reads the new ledger; run here, the commit of this run.
-  LEGATTICE_REPOSITORY: blessia-blessini/legattice
-  LEGATTICE_REF: ${{ github.repository == 'blessia-blessini/legattice' && github.sha || 'main' }}
+  # Each job's step "Check out Legattice" fetches Legattice's own code from
+  # job.workflow_repository at job.workflow_sha: the repository and commit
+  # of this workflow file -- for a product calling scan.yml@v1, the commit
+  # v1 named when the run started; run here, the commit of this run. Never
+  # a branch, so every job of one run uses the same code (LGT-REQ-16).
   # ORT 97.2.0, image "run" (all tools, ScanCode included). Update both together.
   ORT_IMAGE: ghcr.io/oss-review-toolkit/ort@sha256:4095b20baea5f51e60d38d841ca3e60faae828aff5f74ae3ce213aa223948230
   ORT_VERSION: '97.2.0'
@@ -176,8 +175,8 @@ jobs:
     - name: 101. Check out Legattice
       uses: actions/checkout@v6
       with:
-        repository: ${{ env.LEGATTICE_REPOSITORY }}
-        ref: ${{ env.LEGATTICE_REF }}
+        repository: ${{ job.workflow_repository }}
+        ref: ${{ job.workflow_sha }}
         path: legattice
         persist-credentials: false
 
@@ -328,8 +327,8 @@ jobs:
     - name: 100. Check out Legattice
       uses: actions/checkout@v6
       with:
-        repository: ${{ env.LEGATTICE_REPOSITORY }}
-        ref: ${{ env.LEGATTICE_REF }}
+        repository: ${{ job.workflow_repository }}
+        ref: ${{ job.workflow_sha }}
         path: legattice
         persist-credentials: false
 
@@ -424,8 +423,8 @@ jobs:
     - name: 100. Check out Legattice
       uses: actions/checkout@v6
       with:
-        repository: ${{ env.LEGATTICE_REPOSITORY }}
-        ref: ${{ env.LEGATTICE_REF }}
+        repository: ${{ job.workflow_repository }}
+        ref: ${{ job.workflow_sha }}
         path: legattice
         persist-credentials: false
 
@@ -567,7 +566,7 @@ jobs:
     # ORT's plain-text notices list the licences it *detected*, not those
     # the ledger decided, and miss the texts a package does not ship (an
     # MPL package's full licence). A product writes its notices with
-    # .github/actions/notices (docs/notices.md).
+    # action.yml at the repository root (docs/notices.md).
     - name: 140. Report
       if: success() || failure()
       shell: bash

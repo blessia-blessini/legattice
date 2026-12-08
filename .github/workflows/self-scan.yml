@@ -36,7 +36,8 @@
 #   not LEGATTICE_LEDGER_*: those name the ledger that a manual
 #   "Scan (ORT)" run here reads (docs/requirements.md, section 4).
 #
-#   Runs by hand (Actions -> Self-scan) and on every tag v*.
+#   Runs by hand (Actions -> Self-scan) and on every release tag v*.*.*
+#   (not on the moving major tag v1, which names the same commit).
 #   The run's results artifact holds the topic list, the SBOM and
 #   the drafts; the cheat sheet at the end of its summary says how
 #   to decide the open topics.
@@ -50,7 +51,7 @@ permissions:
 on:
   workflow_dispatch:
   push:
-    tags: ['v*']
+    tags: ['v*.*.*']
 
 # One self-scan per ref at a time; a newer one waits, none is cancelled.
 concurrency:

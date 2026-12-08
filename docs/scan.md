@@ -134,7 +134,7 @@ foss-scan:
   permissions:
     contents: read
     actions: read   # find and download the store of earlier results
-  uses: blessia-blessini/legattice/.github/workflows/scan.yml@main
+  uses: blessia-blessini/legattice/.github/workflows/scan.yml@v1   # a version tag, never a branch (requirements.md#versions)
   with:
     repository: blessia-blessini/lattice
     ref: ${{ github.sha }}
@@ -162,8 +162,8 @@ ledger and use **Re-run failed jobs** on the calling run.
 
 Differences from a run started here:
 
-- **Legattice's code comes from `main` as it is when each job starts.** (Run here, it is the commit
-  the run was started on.) **The ledger comes from its repository's default branch**, checked out
+- **Legattice's code comes from the commit the called tag (`v1`) names when the run starts**, the
+  same commit in every job and in a re-run. (Run here, it is the commit the run was started on.) **The ledger comes from its repository's default branch**, checked out
   when each job starts, so a re-run reads the decisions made in between.
 - **The store is the caller's**: the store artifact belongs to the calling run, so a product's
   first call finds none and scans everything (with 16 shards for Lattice, about 170 minutes of

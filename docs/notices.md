@@ -27,7 +27,7 @@ Legattice is **called, never a dependency**: the product names it when it wants 
 On GitHub Actions, after checking out the product:
 
 ```yaml
-- uses: blessia-blessini/legattice/.github/actions/notices@main
+- uses: blessia-blessini/legattice@v1   # the action at the repository root
   timeout-minutes: 20
   with:
     additions: results/topics/notice-additions.json   # optional: a scan's fresh additions
