@@ -377,9 +377,28 @@ describe('scan workflow steps', () => {
         const reopened = fs.readdirSync(ledger).find((n) => n.includes('.reopened.'));
         assert.equal(read(path.join(ledger, reopened)).decision.rationale, 'PRIVATE-RATIONALE');
         assert.equal(fs.readdirSync(ledger).length, 2 + fs.readdirSync(at('topics-6', 'drafts')).length);
-        const text = logged.join('\n');
-        assert.match(text, new RegExp(`New in ${ledger.replace(/\\/g, '\\\\')}:\\n {2}\\S+\\.json`));
-        assert.match(text, /gh run rerun 4242 --failed -R owner\/product/);
+        const lines = logged.join('\n').split('\n');
+        // Full paths and a commit line that works from any folder.
+        assert.ok(lines.includes(`  ${path.join(path.resolve(ledger), reopened)}`), lines.join('\n'));
+        assert.ok(lines.includes(`  cd '${path.resolve(ledger)}' && git add .`
+            + ' && git commit -m "Ledger: decide the topics of run 4242" && git push'), lines.join('\n'));
+        assert.ok(lines.includes('  gh run rerun 4242 --failed -R owner/product'));
+    });
+
+    it('drafts: with --ledger naming a folder of another name, the commit line goes into that folder; a second run finds nothing new', async () => {
+        const legatticeDir = workspace('ws-3', []);
+        const decisions = at('ws-3', 'decisions');
+        fs.mkdirSync(decisions, { recursive: true });
+        const argv = ['drafts', '--run', '4242', '--repository', 'owner/product', '--ledger', decisions];
+        const first = [];
+        await main(argv, { ...quiet, log: (l) => first.push(l), download: fakeDownload([]), legatticeDir });
+        assert.ok(first.join('\n').split('\n').includes(`  cd '${path.resolve(decisions)}' && git add .`
+            + ' && git commit -m "Ledger: decide the topics of run 4242" && git push'), first.join('\n'));
+        const second = [];
+        await main(argv, { ...quiet, log: (l) => second.push(l), download: fakeDownload([]), legatticeDir });
+        const text = second.join('\n');
+        assert.ok(text.includes(`Nothing new in ${path.resolve(decisions)}: nothing to decide.`), text);
+        assert.doesNotMatch(text, /git add/);
     });
 
     it('drafts: with two ledger repositories next to Legattice it asks for --ledger, and takes the one given', async () => {
@@ -398,6 +417,19 @@ describe('scan workflow steps', () => {
             ['--run', '42']]) {
             await assert.rejects(main(['drafts', ...argv], { ...quiet, download: fakeDownload(seen), legatticeDir: at('ws-1', 'legattice') }),
                 UsageError, argv.join(' '));
+        }
+        assert.equal(seen.length, 0);
+    });
+
+    it('drafts: refuses a --ledger that is a file or missing, before downloading anything', async () => {
+        const seen = [];
+        const file = at('ws-4', 'not-a-folder.txt');
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, 'x');
+        for (const ledger of [file, at('ws-4', 'missing')]) {
+            await assert.rejects(main(['drafts', '--run', '42', '--repository', 'owner/product', '--ledger', ledger],
+                { ...quiet, download: fakeDownload(seen), legatticeDir: at('ws-4', 'legattice') }),
+            (e) => e instanceof UsageError && /is not a folder: give the ledger folder/.test(e.message), ledger);
         }
         assert.equal(seen.length, 0);
     });

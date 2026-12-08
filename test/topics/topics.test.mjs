@@ -198,6 +198,178 @@ describe('scannedItems and openTopics', () => {
         assert.deepEqual(scannedItems(result).find((i) => i.id === 'NPM::khroma:2.1.0').copyrights, []);
     });
 
+    it('treats a package matching the scanned repository URL and commit as a project', () => {
+        const selfProvenance = {
+            vcs_info: { type: 'Git', url: REPO, revision: REVISION, path: '.github/workflows/scan.yml' },
+            resolved_revision: REVISION,
+        };
+        const actionProvenance = repositoryProvenance('https://example.org/other-action.git', 'aaaa');
+        const selfResult = {
+            repository: {
+                vcs_processed: { type: 'Git', url: REPO, revision: REVISION, path: '' },
+                config: { excludes: { paths: [{ pattern: 'test/**', reason: 'TEST_OF' }] } },
+            },
+            analyzer: { result: {
+                projects: [],
+                packages: [
+                    pkg(`GitHubAction:owner:product:${REVISION}`, { url: null, declared_licenses_processed: {} }),
+                    pkg('GitHubAction:other:action:v1', { url: null, declared_licenses_processed: {} }),
+                ],
+            } },
+            scanner: {
+                provenances: [
+                    { id: `GitHubAction:owner:product:${REVISION}`, package_provenance: selfProvenance },
+                    { id: 'GitHubAction:other:action:v1', package_provenance: actionProvenance },
+                ],
+                scan_results: [
+                    {
+                        provenance: selfProvenance,
+                        summary: {
+                            licenses: [
+                                { license: 'AGPL-3.0-only', location: { path: '.github/workflows/scan.yml', start_line: 10, end_line: 10 } },
+                                { license: 'GPL-2.0-only', location: { path: 'test/fixture.js', start_line: 1, end_line: 1 } },
+                            ],
+                        },
+                    },
+                    {
+                        provenance: actionProvenance,
+                        summary: {
+                            licenses: [{ license: 'MIT', location: { path: 'LICENSE', start_line: 1, end_line: 5 } }],
+                        },
+                    },
+                ],
+                files: [],
+            },
+        };
+        const items = scannedItems(selfResult);
+        const selfItem = items.find((i) => i.id.startsWith('GitHubAction:owner:product:'));
+        assert.equal(selfItem.kind, 'project');
+        assert.equal(selfItem.repository, REPO);
+        assert.deepEqual(selfItem.findings.map((f) => f.path), ['.github/workflows/scan.yml']);
+
+        const { topics, counts } = openTopics([selfResult]);
+        assert.deepEqual(topics.map((t) => t.name), ['other/action']);
+        assert.equal(counts.projects, 1);
+        assert.equal(counts.packages, 1);
+        assert.equal(counts.ownCode, 1);
+    });
+
+    it('keeps a package from the same repository URL at a different commit as a package', () => {
+        const oldRev = 'ffffffffffffffffffffffffffffffffffffffff';
+        const oldProvenance = repositoryProvenance(REPO, oldRev);
+        const scan = {
+            repository: { vcs_processed: { type: 'Git', url: REPO, revision: REVISION, path: '' }, config: {} },
+            analyzer: { result: {
+                projects: [],
+                packages: [pkg(`GitHubAction:owner:product:${oldRev}`, { url: null, declared_licenses_processed: {} })],
+            } },
+            scanner: {
+                provenances: [{ id: `GitHubAction:owner:product:${oldRev}`, package_provenance: oldProvenance }],
+                scan_results: [{
+                    provenance: oldProvenance,
+                    summary: { licenses: [{ license: 'MIT', location: { path: 'LICENSE', start_line: 1, end_line: 2 } }] },
+                }],
+                files: [],
+            },
+        };
+        const [only] = scannedItems(scan);
+        assert.equal(only.kind, 'package');
+        assert.equal(openTopics([scan]).topics.length, 1);
+    });
+
+    it('prefers the declared project over an undeclared self-referenced package regardless of manager order', () => {
+        const selfProvenance = {
+            vcs_info: { type: 'Git', url: REPO, revision: REVISION, path: '.github/workflows/scan.yml' },
+            resolved_revision: REVISION,
+        };
+        const ghResult = {
+            repository: { vcs_processed: { type: 'Git', url: REPO, revision: REVISION, path: '' }, config: {} },
+            analyzer: { result: {
+                projects: [],
+                packages: [pkg(`GitHubAction:owner:product:${REVISION}`, { url: null, declared_licenses_processed: {} })],
+            } },
+            scanner: {
+                provenances: [{ id: `GitHubAction:owner:product:${REVISION}`, package_provenance: selfProvenance }],
+                scan_results: [{
+                    provenance: selfProvenance,
+                    summary: {
+                        licenses: [
+                            { license: 'AGPL-3.0-or-later', location: { path: '.github/workflows/scan.yml', start_line: 5, end_line: 5 } },
+                            { license: 'AGPL-3.0-only', location: { path: '.github/workflows/scan.yml', start_line: 10, end_line: 10 } },
+                        ],
+                    },
+                }],
+                files: [],
+            },
+        };
+        const npmResult = scanResultWith({
+            projects: [{
+                id: 'NPM::product:1.0',
+                declared: 'AGPL-3.0-or-later',
+                findings: [
+                    ['AGPL-3.0-or-later', 'src/index.mjs'],
+                    ['AGPL-3.0-only', 'LICENSE'],
+                ],
+            }],
+        });
+
+        for (const order of [[ghResult, npmResult], [npmResult, ghResult]]) {
+            const { topics, counts, items } = openTopics(order);
+            assert.deepEqual(topics, []);
+            assert.equal(counts.projects, 1);
+            assert.equal(counts.packages, 0);
+            assert.equal(counts.ownCode, 1);
+            assert.equal(items.find((i) => i.kind === 'project').id, 'NPM::product:1.0');
+        }
+    });
+
+    it('prefers the declared NPM project over an undeclared GitHubAction project, in either order', () => {
+        // As in Legattice's first self-scan: the GitHubAction entry of the repository
+        // declares nothing. It gets MORE findings here than the NPM entry, so only the
+        // declared licence can make the NPM entry win -- not the finding count.
+        const ghResult = scanResultWith({
+            projects: [{
+                id: 'GitHubAction:scan:Scan (ORT):',
+                declared: undefined,
+                findings: [['AGPL-3.0-only', '.github/workflows/scan.yml'], ['MIT', 'a.mjs'], ['MIT', 'b.mjs'], ['MIT', 'c.mjs']],
+            }],
+        });
+        const npmResult = scanResultWith({
+            projects: [{
+                id: 'NPM::product:1.0',
+                declared: 'AGPL-3.0-or-later',
+                findings: [['AGPL-3.0-or-later', 'src/index.mjs'], ['MIT', 'licenses/MIT.txt'], ['GPL-2.0-only', 'src/old.mjs']],
+            }],
+        });
+        for (const order of [[ghResult, npmResult], [npmResult, ghResult]]) {
+            const { topics, counts, items } = openTopics(order);
+            assert.deepEqual(topics, []);
+            assert.equal(counts.projects, 1);
+            const kept = items.filter((i) => i.kind === 'project');
+            assert.deepEqual(kept.map((i) => [i.id, i.declared]), [['NPM::product:1.0', 'AGPL-3.0-or-later']]);
+        }
+    });
+
+    it('does not treat a package as self when repository vcs_processed is missing or incomplete', () => {
+        const prov = repositoryProvenance(REPO, REVISION);
+        const scan = {
+            repository: { vcs_processed: { type: 'Git', url: '', revision: '' }, config: {} },
+            analyzer: { result: {
+                projects: [],
+                packages: [pkg('GitHubAction:owner:product:v1', { url: null, declared_licenses_processed: {} })],
+            } },
+            scanner: {
+                provenances: [{ id: 'GitHubAction:owner:product:v1', package_provenance: prov }],
+                scan_results: [{
+                    provenance: prov,
+                    summary: { licenses: [{ license: 'MIT', location: { path: 'LICENSE', start_line: 1, end_line: 2 } }] },
+                }],
+                files: [],
+            },
+        };
+        assert.equal(scannedItems(scan)[0].kind, 'package');
+    });
+
     it('refuses a file without a scan result', () => {
         assert.throws(() => scannedItems({ analyzer: { result: {} } }), /not an ORT scan result/);
     });

@@ -157,7 +157,7 @@ import {
     LedgerError, publicView, UNDECIDED,
 } from '../ledger/ledger.mjs';
 import { noticeAdditions } from '../ledger/additions.mjs';
-import { renderCheatSheet } from '../ledger/cheatsheet.mjs';
+import { draftsNextSteps, isRunId, renderCheatSheet } from '../ledger/cheatsheet.mjs';
 import { renderTopics } from '../ledger/report.mjs';
 import { collect, CONFIG_FILE, renderOutputs, validateConfig } from '../notices/notices.mjs';
 import { SEVERITIES } from '../topics/licence-classes.mjs';
@@ -174,6 +174,13 @@ export class UsageError extends Error {}
 export class BlockedError extends Error {}
 
 const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
+
+/** --ledger must name an existing folder, not a file. */
+function requireFolder(ledgerDir) {
+    if (!fs.statSync(ledgerDir, { throwIfNoEntry: false })?.isDirectory()) {
+        throw new UsageError(`${ledgerDir} is not a folder: give the ledger folder`);
+    }
+}
 
 const writeText = (file, text) => {
     fs.mkdirSync(path.dirname(path.resolve(file)), { recursive: true });
@@ -517,14 +524,15 @@ function commandTopics(values, { env, log, today }) {
     }
     const drafts = path.join(outDir, 'drafts');
     fs.rmSync(drafts, { recursive: true, force: true });
-    for (const topic of report.topics.filter((t) => UNDECIDED.includes(t.status))) {
+    const undecidedTopics = report.topics.filter((t) => UNDECIDED.includes(t.status));
+    for (const topic of undecidedTopics) {
         writeJson(path.join(drafts, draftFileName(topic)), draftEntry(topic));
     }
-    const undecided = report.topics.filter((t) => UNDECIDED.includes(t.status)).length;
+    const undecided = undecidedTopics.length;
     const summary = [
         renderTopics(report, { limit: SUMMARY_TOPIC_ROWS }),
         // On GitHub Actions, with something to decide: the exact commands.
-        ...(undecided && isRepository(env.GITHUB_REPOSITORY) && /^[0-9]+$/.test(env.GITHUB_RUN_ID ?? '')
+        ...(undecided && isRepository(env.GITHUB_REPOSITORY) && isRunId(env.GITHUB_RUN_ID)
             ? ['', ...renderCheatSheet({ run: env.GITHUB_RUN_ID, repository: env.GITHUB_REPOSITORY })]
             : []),
     ].join('\n');
@@ -624,7 +632,7 @@ function commandFillDrafts(values, log) {
  */
 function fillDraftsInto({ draftsDir, ledgerDir, outDir, log }) {
     if (!fs.existsSync(draftsDir)) throw new UsageError(`${draftsDir} does not exist: give the drafts/ folder of a scan's topics`);
-    if (!fs.existsSync(ledgerDir)) throw new UsageError(`${ledgerDir} does not exist: give the ledger folder`);
+    requireFolder(ledgerDir);
     const ledger = readLedger(ledgerDir, log);
     const drafts = fs.readdirSync(draftsDir).filter((name) => name.endsWith('.json')).sort().map((fileName) => {
         let draft;
@@ -720,10 +728,10 @@ function findLedger(legatticeDir) {
 async function commandDrafts(values, { log, download, legatticeDir }) {
     requireOptions(values, ['run', 'repository']);
     const { run, repository } = values;
-    if (!/^[0-9]+$/.test(run)) throw new UsageError(`--run must be a run id (digits), not ${run}`);
+    if (!isRunId(run)) throw new UsageError(`--run must be a run id (digits), not ${run}`);
     if (!isRepository(repository)) throw new UsageError(`--repository must be owner/name, not ${repository}`);
     const ledgerDir = values.ledger ?? findLedger(legatticeDir);
-    if (!fs.existsSync(ledgerDir)) throw new UsageError(`${ledgerDir} does not exist: give the ledger folder`);
+    requireFolder(ledgerDir);
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'legattice-drafts-'));
     try {
         log(`downloading the drafts of run ${run} of ${repository} ...`);
@@ -733,15 +741,14 @@ async function commandDrafts(values, { log, download, legatticeDir }) {
             .map((dir) => path.join(dir, 'topics', 'drafts')).filter((dir) => fs.existsSync(dir));
         if (candidates.length !== 1) throw new UsageError(`run ${run} has ${candidates.length ? 'more than one' : 'no'} topics/drafts/ in its results`);
         const written = fillDraftsInto({ draftsDir: candidates[0], ledgerDir, outDir: ledgerDir, log });
-        log([
-            '',
-            written.length ? `New in ${ledgerDir}:` : `Nothing new in ${ledgerDir}.`,
-            ...written.map((name) => `  ${name}`),
-            '',
-            'Next, in the ledger clone: check and sign each new file (decidedBy, date), rename .open./.reopened.',
-            'to .decided., delete the older .decided. file of the same topic, then git add ledger, commit, push.',
-            `Then re-run the stopped jobs: gh run rerun ${run} --failed -R ${repository}`,
-        ].join('\n'));
+        // Full paths, so the next steps work from any folder.
+        const absoluteLedger = path.resolve(ledgerDir);
+        log(['', ...draftsNextSteps({
+            run,
+            repository,
+            ledgerDir: absoluteLedger,
+            files: written.map((name) => path.join(absoluteLedger, name)),
+        })].join('\n'));
     } finally {
         fs.rmSync(tmp, { recursive: true, force: true });
     }

@@ -117,9 +117,11 @@ copy. The steps:
 1. Run the scan (**Actions → Scan (ORT)**, or the product's build). The merge job's summary lists the
    topics; the results artifact holds `topics/drafts/`: one file to fill in for every topic still to
    decide (names below).
-2. Put the drafts into the ledger with **one command** — in PowerShell 7 (any terminal works), in
-   your workspace folder, the folder that holds your clones of `legattice` and of the ledger
-   repository side by side; it needs `node` and `gh` (logged in):
+2. Put the drafts into the ledger with **one command** — in PowerShell 7 or bash (not cmd, not Windows PowerShell 5.1), in
+   the folder that holds your `legattice` clone (its parent folder; your ledger clone sits there
+   too); it needs `node` and `gh` (logged in). It ends by listing each new file with its full path
+   and printing the commit-and-push line of step 3 with your ledger clone's folder filled in, so that
+   step works from any folder:
 
    ```powershell
    node legattice/src/scan/cli.mjs drafts --run <run id> --repository <owner>/<repository the run belongs to>

@@ -77,6 +77,28 @@ export function splitId(id) {
 
 
 //**************************************************************
+// isScannedRepository
+//**************************************************************
+/**
+ * True when `provenance` points to the scanned product's own Git
+ * repository at the same commit (same URL and revision, both
+ * non-empty). Catches self-references ORT lists as packages (for
+ * example a workflow calling `./.github/workflows/…`).
+ */
+function isScannedRepository(provenance, ortResult) {
+    if (provenance?.source_artifact?.url) return false;
+    const repo = ortResult?.repository?.vcs_processed;
+    const item = provenance?.vcs_info;
+    const itemRev = provenance?.resolved_revision ?? item?.revision;
+    return typeof repo?.url === 'string' && repo.url !== ''
+        && typeof repo?.revision === 'string' && repo.revision !== ''
+        && item?.url === repo.url
+        && itemRev === repo.revision;
+}
+// isScannedRepository END *************************************
+
+
+//**************************************************************
 // scannedItems
 //**************************************************************
 /**
@@ -87,6 +109,8 @@ export function splitId(id) {
  *    copyrights: [{ statement, path, startLine, endLine }], sha1: { path: sha1 } }]
  * Paths are relative to the package (archive top folder removed) or to
  * the repository; project findings under a path exclude are dropped.
+ * A package whose provenance matches the scanned repository URL and
+ * commit is treated as a project (the product's own repository).
  */
 export function scannedItems(ortResult) {
     const scanner = ortResult?.scanner;
@@ -106,18 +130,19 @@ export function scannedItems(ortResult) {
         const result = key === null ? undefined : results.get(key);
         if (!result) continue;
         const project = projects.get(id);
+        const ownRepo = Boolean(project) || isScannedRepository(provenance, ortResult);
         const root = provenance.source_artifact?.url ? archiveRoot(files.get(key) ?? []) : '';
         const relative = (p) => (p.startsWith(root) ? p.slice(root.length) : p);
         const findings = [];
         for (const f of result.summary?.licenses ?? []) {
             const path = relative(f.location.path);
-            if (project && isExcluded(path)) continue;
+            if (ownRepo && isExcluded(path)) continue;
             findings.push({ licence: f.license, path, startLine: f.location.start_line, endLine: f.location.end_line, place: placeOf(path) });
         }
         const copyrights = [];
         for (const c of result.summary?.copyrights ?? []) {
             const path = relative(c.location.path);
-            if (project && isExcluded(path)) continue;
+            if (ownRepo && isExcluded(path)) continue;
             copyrights.push({ statement: c.statement, path, startLine: c.location.start_line, endLine: c.location.end_line });
         }
         const sha1 = {};
@@ -125,9 +150,9 @@ export function scannedItems(ortResult) {
             if (f.sha1) sha1[relative(f.path)] = f.sha1;
         }
         items.push({
-            kind: project ? 'project' : 'package',
+            kind: ownRepo ? 'project' : 'package',
             id,
-            repository: project?.vcs_processed?.url ?? null,
+            repository: project?.vcs_processed?.url ?? (ownRepo ? ortResult.repository?.vcs_processed?.url ?? null : null),
             declared: declared.get(id) ?? null,
             findings,
             copyrights,
@@ -267,6 +292,28 @@ export function itemTopics(item) {
 
 
 //**************************************************************
+// preferProject
+//**************************************************************
+/**
+ * When two package managers each list the product's own repository
+ * (for example GitHubAction and NPM), only one entry is kept: the one
+ * that declares a licence, so manager order never hides it. When both
+ * declare one, the entry with more findings is kept -- an arbitrary
+ * choice. It is harmless only because the own repository makes no
+ * topics: it changes the counts and the kept entry's declared licence,
+ * nothing a person must decide. Rethink it before projects make topics.
+ */
+function preferProject(candidate, existing) {
+    if (candidate.kind !== 'project' || existing.kind !== 'project') return false;
+    const candDeclared = !isNoLicence(candidate.declared);
+    const existDeclared = !isNoLicence(existing.declared);
+    if (candDeclared !== existDeclared) return candDeclared;
+    return candidate.findings.length > existing.findings.length;
+}
+// preferProject END *******************************************
+
+
+//**************************************************************
 // openTopics
 //**************************************************************
 /**
@@ -279,22 +326,23 @@ export function itemTopics(item) {
 export function openTopics(ortResults) {
     const topics = new Map();
     const counts = { packages: 0, projects: 0, mentions: 0, unidentified: 0, ownCode: 0 };
-    const seenItems = new Set();
-    const items = [];
+    const byKey = new Map();
     for (const result of ortResults) {
         for (const item of scannedItems(result)) {
             const itemKey = item.kind === 'project' ? `project:${item.repository ?? item.id}` : item.id;
-            if (seenItems.has(itemKey)) continue;
-            seenItems.add(itemKey);
-            items.push(item);
-            counts[item.kind === 'project' ? 'projects' : 'packages'] += 1;
-            const found = itemTopics(item);
-            counts.mentions += found.counts.mentions;
-            counts.unidentified += found.counts.unidentified;
-            counts.ownCode += found.counts.ownCode;
-            for (const topic of found.topics) {
-                if (!topics.has(topic.key)) topics.set(topic.key, topic);
-            }
+            const existing = byKey.get(itemKey);
+            if (!existing || preferProject(item, existing)) byKey.set(itemKey, item);
+        }
+    }
+    const items = [...byKey.values()];
+    for (const item of items) {
+        counts[item.kind === 'project' ? 'projects' : 'packages'] += 1;
+        const found = itemTopics(item);
+        counts.mentions += found.counts.mentions;
+        counts.unidentified += found.counts.unidentified;
+        counts.ownCode += found.counts.ownCode;
+        for (const topic of found.topics) {
+            if (!topics.has(topic.key)) topics.set(topic.key, topic);
         }
     }
     const rank = (t) => SEVERITIES.indexOf(t.severity);

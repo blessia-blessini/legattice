@@ -19,9 +19,19 @@ decide. The merge job of **Scan (ORT)** lists them after every scan — in its j
 **The product's own repository makes no topics** (decided 2026-10-30). Its maintainer decides about
 its own code, and ScanCode misreads the usual AGPL header ("version 3 … or any later version") as
 AGPL-3.0-only — a topic that reopened with every release, since the evidence hash holds the version.
-Licences found in its code that it does not declare are only counted ("not checked" in the report),
-after the excludes in the product's `ort.yml` (in its ledger repository). **Accepted limit:** third-party code copied into
+This covers both ORT projects and a self-reference ORT lists as a package at the same repository URL
+and commit (for example a workflow calling `./.github/workflows/…`). Licences found in its code that
+it does not declare are only counted ("not checked" in the report), after the excludes in the
+product's `ort.yml` (in its ledger repository). **Accepted limit:** third-party code copied into
 the product's own tree (a file under another licence pasted into `src/`) is no longer raised here.
+
+When several package managers each list the product's own repository (Legattice: GitHubAction for
+`.github/workflows`, NPM for the whole repository), one entry is kept: the one that declares a licence;
+when both or neither do, the one with more findings. Its findings make the "not checked" counts. Before
+2026-12-08 the first entry was kept, often the GitHubAction one with only the workflows' findings, so
+the counts of a product scanned by more than one package manager now rise once (Legattice's
+self-scan: mentions 0 → 73, own code 15 → 107). That is the whole repository being counted, not a
+regression.
 
 ## What is not a topic — only counted
 

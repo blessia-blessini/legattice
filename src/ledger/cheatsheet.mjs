@@ -30,6 +30,8 @@
 // decide: which terminal, which folder, and the exact commands with
 // this run's values filled in, ready to copy. Written into the job
 // summary (the topics command); a product's build can repeat it.
+// The drafts command, which runs on the person's machine and knows
+// the ledger folder, prints the remaining steps with it filled in.
 //
 // The ledger repository is never named: it may be private, and its
 // name with it. The drafts command finds it as the folder next to
@@ -41,6 +43,38 @@ import { isRepository } from '../scan/store.mjs';
 /** A GitHub Actions run id: digits only. */
 const RUN_RE = /^[0-9]+$/;
 
+/** What a person does with each new file of the ledger (step 2), in Markdown. */
+const DECIDE_TITLE = 'Decide each new file:';
+const DECIDE_TEXT = 'open it, check the decision, fill in `decidedBy` and `date`, rename `.open.` or `.reopened.`'
+    + ' in its name to `.decided.`, and delete the older `.decided.` file of the same topic id.';
+
+/**
+ * A folder that cannot be put between single quotes safely: a single
+ * quote ends the string, a control character (line break) ends the
+ * command, and PowerShell's cd reads * ? [ ] as a wildcard even inside
+ * single quotes. Single quotes keep everything else literal in
+ * PowerShell 7 and in a POSIX shell alike ($, `, \ included).
+ */
+const UNQUOTABLE_RE = /['*?[\]\u0000-\u001f]/;
+
+/** The shells the printed command lines work in (&&, single quotes). */
+const SHELLS = 'PowerShell 7 or bash';
+
+
+/** True for a GitHub Actions run id (digits only). */
+export const isRunId = (value) => RUN_RE.test(String(value ?? ''));
+
+
+//**************************************************************
+// checkRunAndRepository
+//**************************************************************
+/** Throws a RangeError unless `run` is a run id and `repository` owner/name. */
+function checkRunAndRepository({ run, repository }) {
+    if (!isRunId(run)) throw new RangeError(`not a run id: ${run}`);
+    if (!isRepository(repository)) throw new RangeError(`not owner/name: ${repository}`);
+}
+// checkRunAndRepository END ***********************************
+
 
 //**************************************************************
 // draftsCommand
@@ -48,12 +82,11 @@ const RUN_RE = /^[0-9]+$/;
 /**
  * The one command that puts a run's drafts into the ledger, completed
  * with the earlier decisions (the `drafts` command of src/scan/cli.mjs).
- * Run from the workspace folder; forward slashes work in PowerShell and
- * in a POSIX shell alike.
+ * Run from the folder that holds the Legattice clone; forward slashes
+ * work in PowerShell and in a POSIX shell alike.
  */
 export function draftsCommand({ run, repository }) {
-    if (!RUN_RE.test(String(run ?? ''))) throw new RangeError(`not a run id: ${run}`);
-    if (!isRepository(repository)) throw new RangeError(`not owner/name: ${repository}`);
+    checkRunAndRepository({ run, repository });
     return `node legattice/src/scan/cli.mjs drafts --run ${run} --repository ${repository}`;
 }
 // draftsCommand END *******************************************
@@ -71,19 +104,88 @@ export function renderCheatSheet({ run, repository }) {
     return [
         '### What to do now — cheat sheet',
         '',
-        '**Where:** PowerShell 7 (any terminal works), in your **workspace folder** — the folder that holds your'
-            + ' clones of `legattice` and of the ledger repository side by side. Needs `node` and `gh` (logged in).',
+        `**Terminal:** ${SHELLS} (not cmd, not Windows PowerShell 5.1). Needs \`node\` and \`gh\` (logged in).`,
         '',
-        '1. Put this run\'s drafts into the ledger, the earlier decisions filled in:',
+        '1. **In the folder that holds your `legattice` clone** — its parent folder: with Legattice cloned to'
+            + ' `D:\\src\\legattice`, that is `D:\\src`. Your clone of the ledger repository sits in the same folder.'
+            + ' This puts the run\'s drafts into your ledger clone, the earlier decisions filled in:',
         ...fence(draftsCommand({ run, repository })),
-        '2. In the ledger clone, for each new file in `ledger/`: check the decision, fill in `decidedBy` and `date`,'
-            + ' rename `.open.` or `.reopened.` in its name to `.decided.`, and delete the older `.decided.` file of the'
-            + ' same topic id.',
-        '3. In the ledger clone, commit and push:',
-        ...fence('git add ledger', `git commit -m "Ledger: decide the topics of run ${run}"`, 'git push'),
-        '4. Once this run has finished, re-run its stopped jobs (any folder):',
-        ...fence(`gh run rerun ${run} --failed -R ${repository}`),
+        '   It ends by listing each new file with its full path, and prints steps 2 to 4 again with your'
+            + ' ledger folder filled in.',
+        `2. **${DECIDE_TITLE}** ${DECIDE_TEXT}`,
+        '3. **Commit and push the ledger:** copy the line that step 1 printed under "Step 3" — it starts with'
+            + ' `cd` into your ledger folder, so it works from any folder, and stops at the first step that fails.',
+        '4. **Once this run has finished, re-run its stopped jobs** (any folder):',
+        ...fence(rerunCommand({ run, repository })),
         '',
     ];
 }
 // renderCheatSheet END ****************************************
+
+
+//**************************************************************
+// rerunCommand
+//**************************************************************
+/** Re-runs the stopped jobs of run `run` of `repository`; any folder. */
+export function rerunCommand({ run, repository }) {
+    checkRunAndRepository({ run, repository });
+    return `gh run rerun ${run} --failed -R ${repository}`;
+}
+// rerunCommand END ********************************************
+
+
+/** add, commit and push, run inside the ledger folder; stops at the first failure. */
+const gitCommitChain = (run) => `git add . && git commit -m "Ledger: decide the topics of run ${run}" && git push`;
+
+
+//**************************************************************
+// commitCommand
+//**************************************************************
+/**
+ * One line that commits and pushes the ledger from any folder: `cd`
+ * into `ledgerDir` (the absolute path of the ledger folder, whatever its
+ * name), then `git add .` (that folder only: new files, changes and
+ * deleted older decisions), commit and push. `&&` stops at the first
+ * step that fails, in PowerShell 7 and a POSIX shell alike (SHELLS). Null when
+ * the folder cannot be quoted safely (UNQUOTABLE_RE).
+ */
+export function commitCommand({ run, ledgerDir }) {
+    if (!isRunId(run)) throw new RangeError(`not a run id: ${run}`);
+    if (typeof ledgerDir !== 'string' || ledgerDir === '') throw new RangeError(`not a folder: ${ledgerDir}`);
+    if (UNQUOTABLE_RE.test(ledgerDir)) return null;
+    return `cd '${ledgerDir}' && ${gitCommitChain(run)}`;
+}
+// commitCommand END *******************************************
+
+
+//**************************************************************
+// draftsNextSteps
+//**************************************************************
+/**
+ * What the drafts command prints at its end, as plain lines: each new
+ * file with its full path, then steps 2 to 4 with the ledger folder
+ * filled in -- so nothing is left to look up. `ledgerDir`: absolute
+ * path of the ledger folder; `files`: absolute paths of the files
+ * written into it.
+ */
+export function draftsNextSteps({ run, repository, ledgerDir, files }) {
+    const rerun = ['Step 4 -- once the run has finished, re-run its stopped jobs (any folder):',
+        `  ${rerunCommand({ run, repository })}`];
+    if (!files.length) return [`Nothing new in ${ledgerDir}: nothing to decide.`, '', ...rerun];
+    const commit = commitCommand({ run, ledgerDir });
+    return [
+        'New files to decide:',
+        ...files.map((file) => `  ${file}`),
+        '',
+        `Step 2 -- ${DECIDE_TITLE} ${DECIDE_TEXT.replace(/`/g, '')}`,
+        '',
+        ...(commit
+            ? [`Step 3 -- commit and push the ledger (${SHELLS}, any folder):`, `  ${commit}`]
+            : ['Step 3 -- commit and push the ledger. The folder name holds a character no command line can quote',
+                `safely, so change into ${ledgerDir} yourself, then:`,
+                `  ${gitCommitChain(run)}`]),
+        '',
+        ...rerun,
+    ];
+}
+// draftsNextSteps END *****************************************
