@@ -27,6 +27,9 @@ A pull request is merged only once its author has agreed. If you contribute as p
 make sure your employer allows it, or ask at `blessia AT blessini.com` about a corporate agreement.
 Automated dependency updates (Dependabot) do not need the agreement.
 
+Your agreement comment is kept as the record of the licence you granted; what that means for your
+personal data is in [PRIVACY.md](PRIVACY.md#when-you-contribute).
+
 ## Making a change
 
 1. Fork the repository and create a branch from `main`.
