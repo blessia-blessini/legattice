@@ -146,6 +146,12 @@ it as different from the original and must not present it as Legattice (for the 
 term under its section 7(c)). A private clone or fork that is not distributed and not offered to
 others over a network, and a public fork used only to propose changes to Legattice, are not affected.
 
+### PRIVACY
+
+Legattice runs in your own workflows or on your own machine; its publisher receives nothing from your
+runs. What a run processes, which services it talks to, and what happens to the data of contributors
+and of people who write to the publisher: [PRIVACY.md](PRIVACY.md).
+
 ### CONTRIBUTING
 
 Because Legattice is offered under two licences, contributions can only be accepted under terms
