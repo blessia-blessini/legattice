@@ -82,12 +82,14 @@ offer and the agreement, contact `blessia AT blessini.com`. The agreement, not t
 binding. A commercial licence belongs to its holder alone: it cannot be transferred or sublicensed.
 Whether the holder may embed Legattice in its own product and pass that product on is stated in the
 agreement. A free commercial licence never allows passing Legattice on. A free commercial licence
-runs for one year and is renewed on request while its holder still qualifies.
+runs for one year and is renewed on request while its holder still qualifies. The reports Legattice
+produced under a commercial licence (notices, SBOMs, topic lists) may be kept and used after it ends.
 
 **Evaluation.** An organisation may try the commercial licence free of charge for 3 months, from the
-day the agreement for the evaluation starts. The reports Legattice produced in that time (notices,
-SBOMs, topic lists) may be kept and used, also after the evaluation ends. A new evaluation may start 3 years after the previous one started.
-Using Legattice under the AGPL before does not count as an evaluation.
+day the agreement for the evaluation starts. The reports Legattice produced in that time may be kept
+and used, also after the evaluation ends. An evaluation is open only to an organisation that has not
+held a commercial licence, nor started an evaluation, in the 3 years before. Using Legattice under
+the AGPL does not count as either.
 
 **Not included.** The commercial licence comes without warranty and without liability, as far as the
 law allows, and includes no support; support is offered separately.
@@ -98,18 +100,20 @@ law allows, and includes no support; support is offered separately.
   under licences approved by the Open Source Initiative (for example MIT, Apache-2.0, GPL), on GitHub
   or anywhere else. A product with closed parts (for example an open core with closed extensions) is
   not one.
-- **Organisation**: whoever owns the product Legattice is used for (a company, an individual, a
-  non-profit, a university or a public body), together with every entity that directly or indirectly
-  controls it, is controlled by it, or is under common control with it. *Control* means more than half
+- **Organisation**: a company, an individual, a non-profit, a university or a public body, together
+  with every entity that directly or indirectly controls it, is controlled by it, or is under common
+  control with it. *Control* means more than half
   of the shares or the votes, or the power to direct its management.
 - **Small organisation**: an organisation with fewer than 100 people, counted over the whole
   organisation as defined above: its employees and the people working for it under another contract
   (for example contractors), counted as full-time equivalents and averaged over the 12 months before
-  the agreement is made or renewed. An individual counts as one.
+  the agreement is made or renewed, or since the organisation was formed, if that is shorter. An
+  individual counts as one.
 - **Running Legattice for someone else** (for example a consultancy for a client's product): a licence
   free of charge needs the organisation running Legattice to be a small organisation, and the product
   to be an open-source project or owned by a small organisation. Otherwise the agreement states who
-  needs a paid licence.
+  needs a paid licence. The person or organisation maintaining an open-source project is covered by
+  the first row of the table for that project, whatever its size.
 
 The tools Legattice runs (ORT, ScanCode and their dependencies) are separate programs under their
 own licences; Legattice does not include them.
@@ -139,8 +143,8 @@ truthfully that a product uses Legattice, or that a version is based on it, need
 
 Whoever distributes a modified version of Legattice, or lets others use one over a network, must mark
 it as different from the original and must not present it as Legattice (for the AGPL: an additional
-term under its section 7(c)). A private clone or fork, and a public fork used only to propose
-changes to Legattice, are not affected.
+term under its section 7(c)). A private clone or fork that is not distributed and not offered to
+others over a network, and a public fork used only to propose changes to Legattice, are not affected.
 
 ### CONTRIBUTING
 
