@@ -142,6 +142,7 @@ jobs:
       with:
         repository: ${{ secrets.LEGATTICE_LEDGER_REPOSITORY }}
         ssh-key: ${{ secrets.LEGATTICE_LEDGER_KEY }}
+        required-file: ${{ inputs.repository_config }}
 
     ################################################################
     # 110 / ORT configuration. skipExcluded: what the repository
@@ -195,7 +196,6 @@ jobs:
         cat out/config.yml
         repo_config_arg=""
         if [ -n "$REPOSITORY_CONFIG" ]; then
-          test -f "$LEDGER_ROOT/$REPOSITORY_CONFIG" || { echo "::error::$LEDGER_ROOT/$REPOSITORY_CONFIG not found"; exit 1; }
           cp "$LEDGER_ROOT/$REPOSITORY_CONFIG" out/repository-config.yml
           repo_config_arg="--repository-configuration-file /work/out/repository-config.yml"
           cat out/repository-config.yml

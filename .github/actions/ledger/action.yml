@@ -37,6 +37,10 @@
 #   Without a repository the ledger and configuration are read from
 #   Legattice's own checkout, as before the move.
 #
+#   With required-file, a file missing from the root stops the run
+#   with what was read (ledger repository or Legattice, branch,
+#   commit) and what to do -- never the repository's name.
+#
 #   Outputs: root   -- the folder the ledger and configuration paths
 #                      are relative to
 #            commit -- the commit of that folder, recorded with the
@@ -47,7 +51,7 @@ description: Check out the product's ledger repository (may be private), or use 
 
 inputs:
   repository:
-    description: 'The ledger repository, owner/name (pass a secret); empty: use Legattice''s own checkout'
+    description: 'The ledger repository, owner/name (pass a secret) in GitHUB; empty: use Legattice''s own checkout'
     required: false
     default: ''
   ssh-key:
@@ -59,9 +63,13 @@ inputs:
     required: false
     default: 'ledger-repo'
   legattice-path:
-    description: 'Folder of Legattice''s own checkout (the root without a ledger repository)'
+    description: 'Folder of Legattice''s own checkout (the root without a ledger repository) on the disk of the current user - for manual commands'
     required: false
     default: 'legattice'
+  required-file:
+    description: 'A file that must be in the root, e.g. the repository configuration; empty: none'
+    required: false
+    default: ''
 
 outputs:
   root:
@@ -77,9 +85,9 @@ runs:
   # A repository without a key would fail inside the checkout with "not
   # found"; a key without a repository would be ignored without a word.
   # This says what is missing. Secrets do not reach runs from forks.
-  # Neither secret is fine (a product without a ledger repository), but a
-  # later "ort.yml not found" then means Legattice's checkout was searched,
-  # so the run says so first.
+  # Neither secret is fine (a product without a ledger repository); the notice
+  # says Legattice's checkout is used, and when required-file is set and
+  # missing there the Ledger root step below stops with an error saying so.
   - name: Check the ledger secrets
     shell: bash
     env:
@@ -115,10 +123,20 @@ runs:
       LEDGER_REPOSITORY: ${{ inputs.repository }}
       LEDGER_PATH: ${{ inputs.path }}
       LEGATTICE_PATH: ${{ inputs.legattice-path }}
+      REQUIRED_FILE: ${{ inputs.required-file }}
     run: |
       set -euo pipefail
       root="$LEGATTICE_PATH"
       [ -n "$LEDGER_REPOSITORY" ] && root="$LEDGER_PATH"
+      commit="$(git -C "$root" rev-parse HEAD)"
       echo "root=$root" >> "$GITHUB_OUTPUT"
-      echo "commit=$(git -C "$root" rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      echo "commit=$commit" >> "$GITHUB_OUTPUT"
       echo "ledger and repository configuration from: $root"
+      if [ -n "$REQUIRED_FILE" ] && [ ! -f "$root/$REQUIRED_FILE" ]; then
+        if [ -n "$LEDGER_REPOSITORY" ]; then
+          echo "::error title=Ledger::$REQUIRED_FILE is not in the ledger repository (the one the secret ledger_repository names), on its default branch at commit ${commit:0:7}. Commit and push it to that branch -- or give the input repository_config its path there, or leave it empty for none."
+        else
+          echo "::error title=Ledger::$REQUIRED_FILE is not in Legattice: no ledger repository was given (secret ledger_repository not set), so Legattice's own checkout was read. Pass the secrets ledger_repository and ledger_key -- or leave the input repository_config empty for none."
+        fi
+        exit 1
+      fi

@@ -42,9 +42,12 @@ decision. Write access stays with the people who decide. Without a ledger reposi
 the `ledger` and `repository_config` paths from Legattice's own checkout, as before ledgers moved
 out. The defaults (`ledger`, `ort.yml`), of a manual run and of a call from a product alike, are paths
 in the ledger repository. Legattice holds no product's ledger any more: started here without
-`LEGATTICE_LEDGER_REPOSITORY`, a run finds no ledger and stops at "Prepare ORT"; a notice before it says
-that no ledger repository was given. A key without a repository, or a repository without a key, stops
-the run at once with an error naming the missing secret.
+`LEGATTICE_LEDGER_REPOSITORY`, a run finds no repository configuration and stops at "Check out the
+ledger", saying that no ledger repository was given. When the ledger repository lacks the repository
+configuration (`ort.yml`), the run stops at the same step and says so, with the branch and commit it
+read — typically a file committed but not yet pushed to the default branch. A key without a
+repository, or a repository without a key, stops the run at once with an error naming the missing
+secret.
 
 ### What a scan publishes
 
