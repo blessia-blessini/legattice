@@ -102,8 +102,8 @@ law allows, and includes no support; support is offered separately.
   not one.
 - **Organisation**: a company, an individual, a non-profit, a university or a public body, together
   with every entity that directly or indirectly controls it, is controlled by it, or is under common
-  control with it. *Control* means more than half
-  of the shares or the votes, or the power to direct its management.
+  control with it. *Control* means more than half of the shares or the votes, or the power to direct
+  its management.
 - **Small organisation**: an organisation with fewer than 100 people, counted over the whole
   organisation as defined above: its employees and the people working for it under another contract
   (for example contractors), counted as full-time equivalents and averaged over the 12 months before

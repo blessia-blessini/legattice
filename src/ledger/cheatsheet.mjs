@@ -32,8 +32,8 @@
 // summary (the topics command); a product's build can repeat it.
 //
 // The ledger repository is never named: it may be private, and its
-// name with it. The commands find it as the folder next to the
-// Legattice clone that holds ledger/ and ort.yml.
+// name with it. The drafts command finds it as the folder next to
+// the Legattice clone that holds ledger/ and ort.yml.
 //**************************************************************
 
 import { isRepository } from '../scan/store.mjs';
