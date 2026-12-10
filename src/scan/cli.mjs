@@ -131,6 +131,38 @@
 //                                        (default P); --check writes
 //                                        nothing and fails when the
 //                                        product's files differ.
+//   gate    --product P [--config F] [--block]
+//                                        the licence gate: fails when a
+//                                        component or system package of
+//                                        P's notices.json does not pass
+//                                        the policy, a notice addition
+//                                        cannot be applied (--block, a
+//                                        release: also one for a version
+//                                        no longer shipped), or the
+//                                        notices are older than the list
+//                                        of system packages. Reads
+//                                        notices.json only.
+//   sbom    --product P --out-dir D [--config F]
+//           [--targets T1,T2] [--version V]
+//                                        one CycloneDX SBOM per target of
+//                                        P's settings, D/<name>-<label>
+//                                        .cdx.json, from notices.json,
+//                                        with the ledger's decisions
+//                                        (the concluded licence).
+//   audit   --product P [--config F] [--npm-report F]
+//           [--cargo-report F] [--block] [--today YYYY-MM-DD]
+//                                        the vulnerability audit: the
+//                                        reports of npm audit --json and
+//                                        cargo audit --json (the product
+//                                        runs the tools) against P's
+//                                        notices.json and its dated
+//                                        exceptions; reports only, unless
+//                                        --block (a release).
+//   compare-additions --product P --scanned F [--config F]
+//                                        whether a scan's notice-additions
+//                                        .json F says what P's committed
+//                                        one says, by content; GitHub
+//                                        output "changed" (true | false).
 //
 // Analyzer and scanner results are D/<manager>/analyzer-result.json
 // and D/<manager>/scan-result.json, as `ort ... -o D/<manager>`
@@ -159,8 +191,14 @@ import {
 import { noticeAdditions } from '../ledger/additions.mjs';
 import { draftsNextSteps, isRunId, renderCheatSheet } from '../ledger/cheatsheet.mjs';
 import { renderTopics } from '../ledger/report.mjs';
-import { collect, CONFIG_FILE, renderOutputs, validateConfig } from '../notices/notices.mjs';
-import { renderNoticesSummary } from '../notices/render.mjs';
+import { EmbeddedError } from '../notices/embedded.mjs';
+import { checkNoticesData, DEFAULT_REGENERATE, gateFindings, renderGateSummary } from '../notices/gate.mjs';
+import { collect, CONFIG_FILE, outputFiles, platformLabels, platformTargets, renderOutputs, validateConfig } from '../notices/notices.mjs';
+import { sbomFiles } from '../notices/sbom.mjs';
+import { evaluateFindings, findingLabel, parseCargoAudit, parseNpmAudit, renderAuditSummary, validateAdvisoryExceptions } from '../notices/audit.mjs';
+import { validateSystemPackages, validateSystemPackagesConfig } from '../notices/system-packages.mjs';
+import { escapeInline, renderNoticesSummary } from '../notices/render.mjs';
+import { additionsDifference, loadAdditions } from '../notices/apply-additions.mjs';
 import { SEVERITIES } from '../topics/licence-classes.mjs';
 import { FORMAT, openTopics } from '../topics/topics.mjs';
 
@@ -173,6 +211,14 @@ export class UsageError extends Error {}
 
 /** Undecided topics at the block level: the run fails, printed without a stack. */
 export class BlockedError extends Error {}
+
+/** The product's committed notices differ (notices --check): the summary says how to make them again. */
+class StaleError extends BlockedError {
+    constructor(message, remake) {
+        super(message);
+        this.remake = remake;
+    }
+}
 
 const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
 
@@ -763,6 +809,24 @@ async function commandDrafts(values, { log, download, legatticeDir }) {
 
 
 //**************************************************************
+// readSettings
+//**************************************************************
+/** The product's folder (--product) and its checked notices settings (--config). */
+function readSettings(values) {
+    requireOptions(values, ['product']);
+    const root = path.resolve(values.product);
+    const configFile = path.resolve(root, values.config ?? CONFIG_FILE);
+    if (!fs.existsSync(configFile)) throw new UsageError(`${configFile} not found: the product's notices settings (docs/notices.md, "The settings file")`);
+    try {
+        return { root, config: validateConfig(JSON.parse(fs.readFileSync(configFile, 'utf8'))) };
+    } catch (e) {
+        throw new UsageError(`${configFile}: ${e.message}`);
+    }
+}
+// readSettings END ********************************************
+
+
+//**************************************************************
 // commandNotices
 //**************************************************************
 /**
@@ -781,13 +845,15 @@ async function commandNotices(values, { env, log, today, cargoMetadata }) {
     };
     let outcome = null;
     let failed = null;
+    let remake = null;
     try {
         outcome = await makeNotices(values, { log, say, today, cargoMetadata });
     } catch (e) {
         failed = e instanceof UsageError || e instanceof BlockedError ? e.message : String(e?.message ?? e);
+        if (e instanceof StaleError) remake = e.remake;
         throw e;
     } finally {
-        appendGitHub(env, 'GITHUB_STEP_SUMMARY', renderNoticesSummary({ outcome, failed, notes }) + '\n');
+        appendGitHub(env, 'GITHUB_STEP_SUMMARY', renderNoticesSummary({ outcome, failed, notes, remake }) + '\n');
     }
 }
 // commandNotices END ******************************************
@@ -801,16 +867,7 @@ async function commandNotices(values, { env, log, today, cargoMetadata }) {
  * also reaches the job summary) and returns the result line.
  */
 async function makeNotices(values, { log, say, today, cargoMetadata }) {
-    requireOptions(values, ['product']);
-    const root = path.resolve(values.product);
-    const configFile = path.resolve(root, values.config ?? CONFIG_FILE);
-    if (!fs.existsSync(configFile)) throw new UsageError(`${configFile} not found: the product's notices settings (docs/notices.md, "The settings file")`);
-    let config;
-    try {
-        config = validateConfig(JSON.parse(fs.readFileSync(configFile, 'utf8')));
-    } catch (e) {
-        throw new UsageError(`${configFile}: ${e.message}`);
-    }
+    const { root, config } = readSettings(values);
     const additionsFile = values.additions ? path.resolve(values.additions) : config.additions ? path.resolve(root, config.additions) : null;
     if (values.additions && !fs.existsSync(additionsFile)) throw new UsageError(`${additionsFile} not found`);
     // Before a product's first scan the settings may name a file that does not exist yet;
@@ -837,13 +894,24 @@ async function makeNotices(values, { log, say, today, cargoMetadata }) {
         for (const line of inventory.additions.problems) say('error', 'Notice addition', line);
         throw new BlockedError(`${inventory.additions.problems.length} notice addition(s) do not match the installed packages: scan this tree with Legattice again and take its notice-additions.json`);
     }
-    const outputs = renderOutputs(config, inventory, { root, additionsName });
+    let outputs;
+    try {
+        outputs = renderOutputs(config, inventory, { root, additionsName });
+    } catch (e) {
+        // A file of "embedded" that cannot be made: nothing is written (docs/notices.md, 2.5).
+        if (!(e instanceof EmbeddedError)) throw e;
+        say('error', 'Embedded notices', e.message);
+        throw new BlockedError(e.message);
+    }
     if (values.check) {
         const stale = outputs.filter(([rel, text]) => {
             const file = path.join(root, rel);
             return !fs.existsSync(file) || fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n') !== text;
         }).map(([rel]) => rel);
-        if (stale.length) throw new BlockedError(`out of date: ${stale.join(', ')} -- run the notices command without --check and commit them`);
+        if (stale.length) {
+            throw new StaleError(`out of date: ${stale.join(', ')} -- run the notices command without --check and commit them`,
+                { commands: config.regenerate ?? DEFAULT_REGENERATE, files: outputFiles(config) });
+        }
         const upToDate = `${outputs.map(([rel]) => rel).join(' and ')} are up to date (${inventory.entries.length} components)`;
         log(`notices: ${upToDate}`);
         return upToDate;
@@ -858,6 +926,227 @@ async function makeNotices(values, { log, say, today, cargoMetadata }) {
     return `wrote ${outputs.map(([rel]) => rel).join(' and ')} (${inventory.entries.length} components)`;
 }
 // makeNotices END *********************************************
+
+
+//**************************************************************
+// commandGate
+//**************************************************************
+/**
+ * The licence gate (docs/notices.md, 5): fails when a component or
+ * system package does not pass the policy, a notice addition cannot be
+ * applied (with --block also one for a version no longer shipped), or
+ * the notices are older than the list of system packages. Reads
+ * notices.json only; writes its section of the job summary.
+ */
+function commandGate(values, { env, log }) {
+    const { root, config } = readSettings(values);
+    const dataFile = config.output.data;
+    const dataPath = path.resolve(root, dataFile);
+    if (!fs.existsSync(dataPath)) throw new UsageError(`${dataPath} not found: make the notices first (docs/notices.md, 1)`);
+    let data;
+    let listed = null;
+    let listFile = null;
+    try {
+        data = checkNoticesData(readJson(dataPath), dataFile);
+        if (config.systemPackages) {
+            const settings = validateSystemPackagesConfig(config.systemPackages, platformLabels(config));
+            listFile = settings.list;
+            listed = validateSystemPackages(readJson(path.resolve(root, listFile)), settings).map((p) => p.package);
+        }
+    } catch (e) {
+        throw new UsageError(e.message);
+    }
+    const findings = gateFindings({ data, listed, dataFile, listFile, block: values.block === true });
+    const { counts } = findings;
+    const ecosystems = Object.entries(counts.byEcosystem).sort(([a], [b]) => a.localeCompare(b, 'en')).map(([eco, n]) => `${n} ${eco}`).join(', ');
+    log(`gate: ${counts.components} components${ecosystems ? ` (${ecosystems})` : ''} from ${dataFile}`);
+    if (listed !== null) log(`gate: ${counts.systemPackages} system packages (${listFile})`);
+    for (const line of [...findings.warnings, ...findings.unused]) log(annotation('warning', 'Licence gate', line));
+    for (const line of findings.failed) log(annotation('error', 'Policy', line));
+    for (const line of findings.additions) log(annotation('error', 'Notice addition', line));
+    for (const line of findings.stale) log(annotation('error', 'Notices out of date', line));
+    appendGitHub(env, 'GITHUB_STEP_SUMMARY', renderGateSummary(findings, {
+        product: config.product.name,
+        licence: config.product.licence ?? null,
+        policyFile: config.policy ?? null,
+        additionsFile: config.additions ?? null,
+        regenerate: config.regenerate ?? DEFAULT_REGENERATE,
+        outputs: outputFiles(config),
+    }) + '\n');
+    const counted = [
+        [findings.failed.length, 'outside the policy'],
+        [findings.additions.length, 'notice addition(s) that cannot be applied'],
+        [findings.stale.length, 'system package(s) out of date in the notices'],
+    ].filter(([n]) => n > 0);
+    if (counted.length) throw new BlockedError(`licence gate failed: ${counted.map(([n, what]) => `${n} ${what}`).join(', ')}`);
+    log(`gate: everything ${config.product.name} ships fits its policy`);
+}
+// commandGate END *********************************************
+
+
+//**************************************************************
+// commandSbom
+//**************************************************************
+/**
+ * The product's SBOMs (docs/notices.md, 6): one CycloneDX file per target
+ * of the settings (--targets: only these triples), from notices.json, with
+ * the ledger's decisions. Name and version: the npm manifest's, else the
+ * settings' product name; --version overrides the version.
+ */
+function commandSbom(values, { log }) {
+    requireOptions(values, ['out-dir']);
+    const { root, config } = readSettings(values);
+    const dataPath = path.resolve(root, config.output.data);
+    if (!fs.existsSync(dataPath)) throw new UsageError(`${dataPath} not found: make the notices first (docs/notices.md, 1)`);
+    let data;
+    try {
+        data = checkNoticesData(readJson(dataPath), config.output.data);
+    } catch (e) {
+        throw new UsageError(e.message);
+    }
+    const manifest = config.npm ? readJson(path.resolve(root, config.npm.manifest)) : {};
+    const version = values.version ?? manifest.version;
+    if (typeof version !== 'string' || !version) throw new UsageError('no product version: give --version (or "version" in the npm manifest)');
+    let targets = platformTargets(config);
+    if (values.targets !== undefined) {
+        const wanted = values.targets.split(',').map((t) => t.trim()).filter(Boolean);
+        const unknown = wanted.filter((w) => !targets.some((t) => t.triple === w));
+        if (!wanted.length || unknown.length) throw new UsageError(`--targets: unknown target(s) ${unknown.join(', ') || '(none given)'}; the settings' are ${targets.map((t) => t.triple).join(', ')}`);
+        targets = targets.filter((t) => wanted.includes(t.triple));
+    }
+    const product = { name: manifest.name ?? config.product.name, version, licence: config.product.licence ?? null };
+    const outDir = path.resolve(values['out-dir']);
+    fs.mkdirSync(outDir, { recursive: true });
+    for (const [name, text, count] of sbomFiles({ product, targets, components: data.components, policyFile: config.policy ?? null })) {
+        fs.writeFileSync(path.join(outDir, name), text);
+        log(`sbom: ${name} (${count} components)`);
+    }
+}
+// commandSbom END *********************************************
+
+
+//**************************************************************
+// commandAudit
+//**************************************************************
+/**
+ * The vulnerability audit (docs/notices.md, 7): the reports of `npm audit
+ * --json` and `cargo audit --json`, which the product ran, sorted against
+ * notices.json and the settings' "advisoryExceptions". Only reports, unless
+ * --block (a release): then a vulnerable shipped component without a valid
+ * exception fails, and so does a report that is missing or unreadable.
+ */
+function commandAudit(values, { env, log, today }) {
+    const { root, config } = readSettings(values);
+    const dataPath = path.resolve(root, config.output.data);
+    if (!fs.existsSync(dataPath)) throw new UsageError(`${dataPath} not found: make the notices first (docs/notices.md, 1)`);
+    const block = values.block === true;
+    const day = values.today ?? today;
+    if (!isDate(day)) throw new UsageError(`--today must be YYYY-MM-DD, not ${day}`);
+    let data;
+    let exceptions = [];
+    const exceptionsFile = config.advisoryExceptions ?? null;
+    try {
+        data = checkNoticesData(readJson(dataPath), config.output.data);
+        if (exceptionsFile) exceptions = validateAdvisoryExceptions(readJson(path.resolve(root, exceptionsFile)), exceptionsFile);
+    } catch (e) {
+        throw new UsageError(e.message);
+    }
+
+    // One report per package manager of the settings; each read on its own,
+    // so one unreadable report still leaves the other audited.
+    const findings = [];
+    const errors = [];
+    const reports = [
+        ['npm', 'npm-report', (report) => parseNpmAudit(report, readJson(path.resolve(root, config.npm.lockfile)))],
+        ['cargo', 'cargo-report', parseCargoAudit],
+    ].filter(([ecosystem]) => config[ecosystem]);
+    for (const [ecosystem, option, parse] of reports) {
+        const file = values[option];
+        if (file === undefined) {
+            errors.push(`${ecosystem} audit: no report given (--${option})`);
+            continue;
+        }
+        let report;
+        try {
+            report = JSON.parse(fs.readFileSync(path.resolve(file), 'utf8'));
+        } catch {
+            errors.push(`${ecosystem} audit: ${file} holds no JSON report (did the tool run?)`);
+            continue;
+        }
+        try {
+            findings.push(...parse(report));
+        } catch (e) {
+            errors.push(e.message);
+        }
+    }
+
+    const { findings: evaluated, unused } = evaluateFindings({ findings, shipped: data.components, exceptions, today: day });
+    const of = (status) => evaluated.filter((f) => f.status === status);
+    const blocking = of('blocking');
+    log(`audit: ${blocking.length} blocking, ${of('excepted').length} excepted, ${of('development').length} development only, `
+        + `${of('informational').length} informational${block ? '' : ' (report only, no --block)'}`);
+    // Would block a release: an error on a release, a warning anywhere else.
+    const level = block ? 'error' : 'warning';
+    for (const f of blocking) log(annotation(level, 'Vulnerable shipped component', `${findingLabel(f)}${f.note ? ` — ${f.note}` : ''}`));
+    for (const e of errors) log(annotation(level, 'Vulnerability audit incomplete', e));
+    for (const f of evaluated.filter((x) => x.status !== 'blocking')) log(`  [${f.status.toUpperCase()}] ${findingLabel(f)}`);
+    for (const e of unused) log(annotation('warning', 'Vulnerability audit', `unused advisory exception ${e.ecosystem}:${e.package} ${e.advisory}: remove it from ${exceptionsFile}`));
+    appendGitHub(env, 'GITHUB_STEP_SUMMARY', `${renderAuditSummary({ findings: evaluated, unused, errors, block, exceptionsFile }).join('\n')}\n`);
+    if (!block) return;
+    if (blocking.length || errors.length) {
+        throw new BlockedError(`vulnerability audit: ${blocking.length} vulnerable shipped component(s) without exception, ${errors.length} report(s) missing or unreadable; a release is blocked`);
+    }
+}
+// commandAudit END ********************************************
+
+
+//**************************************************************
+// commandCompareAdditions
+//**************************************************************
+/**
+ * Whether a scan's notice-additions.json says what the product's committed
+ * one says (docs/notices.md, 4.4), by content: `source` and key order are
+ * ignored. GitHub output "changed" (true | false), the topics that are new,
+ * gone or changed, and a job-summary section when they differ. Never fails
+ * on a difference: what it means for a release is the product's decision.
+ */
+function commandCompareAdditions(values, { env, log }) {
+    requireOptions(values, ['scanned']);
+    const { root, config } = readSettings(values);
+    if (!config.additions) throw new UsageError('the settings name no "additions" file to compare with (docs/notices.md, 2)');
+    const fresh = path.resolve(values.scanned);
+    if (!fs.existsSync(fresh)) throw new UsageError(`${fresh} not found`);
+    let committed;
+    let scanned;
+    try {
+        committed = loadAdditions(path.resolve(root, config.additions)) ?? { additions: [] };
+        scanned = loadAdditions(fresh);
+    } catch (e) {
+        throw new UsageError(e.message);
+    }
+    const diff = additionsDifference(committed, scanned);
+    appendGitHub(env, 'GITHUB_OUTPUT', `changed=${!diff.equal}\n`);
+    if (diff.equal) {
+        log(`compare-additions: the scan adds what ${config.additions} says (${committed.additions.length} additions)`);
+        return;
+    }
+    const lines = [
+        ...diff.added.map((t) => `new: ${t}`),
+        ...diff.removed.map((t) => `gone: ${t}`),
+        ...diff.changed.map((t) => `changed: ${t}`),
+    ];
+    for (const l of lines) log(`  ${l}`);
+    log(`compare-additions: the scan's notice additions differ from ${config.additions}`);
+    appendGitHub(env, 'GITHUB_STEP_SUMMARY', [
+        '## Legattice: notice additions changed',
+        '',
+        `This scan adds other notices than the committed \`${config.additions}\`:`,
+        '',
+        ...lines.map((l) => `- ${escapeInline(l)}`),
+        '',
+    ].join('\n') + '\n');
+}
+// commandCompareAdditions END *********************************
 
 
 const OPTIONS = {
@@ -893,6 +1182,12 @@ const OPTIONS = {
     config: { type: 'string' },
     additions: { type: 'string' },
     check: { type: 'boolean' },
+    block: { type: 'boolean' },
+    targets: { type: 'string' },
+    version: { type: 'string' },
+    'npm-report': { type: 'string' },
+    'cargo-report': { type: 'string' },
+    scanned: { type: 'string' },
 };
 
 
@@ -941,6 +1236,10 @@ export async function main(argv, {
         case 'fill-drafts': return commandFillDrafts(values, log);
         case 'drafts': return commandDrafts(values, { log, download, legatticeDir });
         case 'notices': return commandNotices(values, { env, log, today, cargoMetadata });
+        case 'gate': return commandGate(values, { env, log });
+        case 'sbom': return commandSbom(values, { log });
+        case 'audit': return commandAudit(values, { env, log, today });
+        case 'compare-additions': return commandCompareAdditions(values, { env, log });
         default: throw new UsageError(`unknown command: ${command ?? '(none)'} -- see the head of ${path.basename(fileURLToPath(import.meta.url))}`);
     }
 }

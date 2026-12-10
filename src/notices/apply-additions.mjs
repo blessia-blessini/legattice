@@ -129,6 +129,50 @@ export function loadAdditions(file) {
 // loadAdditions END *******************************************
 
 
+//**************************************************************
+// canonicalJson
+//**************************************************************
+/**
+ * JSON text of a value with every object's keys sorted, so two values with
+ * the same content give the same text whatever order their keys were written
+ * in. Array order is kept: it is content.
+ * @param {unknown} value
+ * @returns {string|undefined}
+ */
+export function canonicalJson(value) {
+    const sorted = (v) => {
+        if (Array.isArray(v)) return v.map(sorted);
+        if (v && typeof v === 'object') return Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted(v[k])]));
+        return v;
+    };
+    return JSON.stringify(sorted(value));
+}
+// canonicalJson END *******************************************
+
+
+//**************************************************************
+// additionsDifference
+//**************************************************************
+/**
+ * Whether two notice-additions files say the same, ignoring `source` (which
+ * scan, which ledger commit, when) and the order of keys: the topics only in
+ * one of them, and those that differ (docs/notices.md, 4.4).
+ * @param {{additions: object[]}} committed the product's file
+ * @param {{additions: object[]}} fresh a scan's file
+ * @returns {{equal: boolean, added: string[], removed: string[], changed: string[]}} topic ids
+ */
+export function additionsDifference(committed, fresh) {
+    const byTopic = (data) => new Map((data?.additions ?? []).map((a) => [a.topic, canonicalJson(a)]));
+    const before = byTopic(committed);
+    const after = byTopic(fresh);
+    const added = [...after.keys()].filter((t) => !before.has(t)).sort();
+    const removed = [...before.keys()].filter((t) => !after.has(t)).sort();
+    const changed = [...after.keys()].filter((t) => before.has(t) && before.get(t) !== after.get(t)).sort();
+    return { equal: !added.length && !removed.length && !changed.length, added, removed, changed };
+}
+// additionsDifference END *************************************
+
+
 /**
  * Windows-1252 bytes 0x80-0x9F (the rest is Latin-1). Node's TextDecoder
  * treats "windows-1252" as Latin-1 and turns these into control characters,

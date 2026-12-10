@@ -101,7 +101,7 @@ node ../legattice/src/scan/cli.mjs notices --product .
 
 It needs the package sources on disk: for Cargo, `cargo` on the PATH (`cargo metadata` downloads what
 it reads); for npm, the packages installed (`npm ci --ignore-scripts`). It writes
-`THIRD-PARTY-NOTICES.md` and `notices.json` (paths: settings `output`).
+`THIRD-PARTY-NOTICES.md` and `notices.json` (paths: settings `output`), and the files of `embedded` (2.5).
 
 It **fails without writing** when a notice addition was decided on other file content than the
 installed package has (the SHA-1 differs): scan again, decide the topic the changed file reopens in
@@ -170,7 +170,10 @@ the file is missing — so a typo in the path, or a deleted file, does not go un
 | `licenceTexts` | the path of a folder of the product's own `<SPDX id>.txt`; they win over Legattice's (`licenses/`) |
 | `additions` | optional, a path: where the product keeps its notice-additions.json (section 4); a file not there yet is skipped, with a warning |
 | `systemPackages` | Debian or Ubuntu packages the product bundles, for example inside a Linux AppImage: `list`, `heading` and more ([2.4](#24-system-packages)) |
+| `embedded` | notices files the product puts inside what it makes for its user, for example an exported document ([2.5](#25-notices-inside-what-the-product-makes)) |
 | `extraSections` | the path of one Markdown file placed after the components (a product's own sections) |
+| `advisoryExceptions` | the path of the product's dated exceptions for known vulnerabilities ([7](#7-the-vulnerability-audit)) |
+| `regenerate` | a list of command lines that make the product's notices again, run in its folder; the licence gate shows them when the notices are out of date ([5](#5-the-licence-gate)). Default: `node ../legattice/src/scan/cli.mjs notices --product .` |
 | `output.notices`, `output.data` | paths; default `THIRD-PARTY-NOTICES.md`, `foss/notices.json` |
 
 **What Legattice cannot see for you.** The settings describe what the product ships; Legattice
@@ -316,14 +319,48 @@ package (package, source package, licence, platforms — "all" when on every pla
 and the note). `notices.json` gets each package with its evaluation under `systemPackages` (3).
 Versions are not listed: an SBOM of the built bundle names them.
 
+### 2.5 Notices inside what the product makes
+
+A product may copy third-party material into a file it makes for its user — Lattice copies KaTeX's
+stylesheet and fonts and a GitHub stylesheet into every HTML document it exports. Each copy must carry
+that material's notices. The setting `embedded` names, per such notices file, which npm packages are
+copied, and the frame of the text; the `notices` command writes the file beside the notices, from the
+same data, and `--check` compares it too:
+
+```json
+"embedded": [
+  {
+    "output": "src/lib/export-notices.generated.txt",
+    "header": ["Third-party notices", "", "This document was exported by my-app, which copied:", ""],
+    "footer": ["", "my-app's own styles: see its licence."],
+    "forbidden": ["*/", "</style"],
+    "components": [
+      { "lockKey": "node_modules/katex", "material": "stylesheet and fonts", "topics": ["LT-cb1928bbb9"] }
+    ]
+  }
+]
+```
+
+| Field | What |
+|---|---|
+| `output` | the file to write, relative to the product's folder; the product's own code embeds it |
+| `header`, `footer` | lists of lines (not paragraphs: written as given) before and after the entries |
+| `forbidden` | strings the text must not contain, in any case — for the container the product puts it in (above: a CSS comment inside a `<style>` element). A text containing one fails the run |
+| `components[]` | `lockKey`: the package's key in `package-lock.json` (`node_modules/…`; the version is the one installed there); `material`: what is copied, in words; `topics`: the ledger topics whose notice additions (section 4) concern the copied material — KaTeX's fonts are under the OFL-1.1, its code is not copied |
+
+The file lists each package — name, version, material, licences, copyright lines, source — with the
+additions its `topics` name, then every licence text and quoted excerpt once, naming the packages that use
+it. Needs `npm` in the settings. The run **fails without writing anything** when a package is not a shipped
+npm package, a topic has no notice addition for it, or the text holds a `forbidden` string.
+
 ## 3. notices.json
 
 `foss/notices.json` holds what `THIRD-PARTY-NOTICES.md` says — every component, its licences,
-copyright lines and texts — as JSON, for programs rather than people: the checks a product still
-makes itself until they move into Legattice
-(BL-12 in [requirements.md](requirements.md#7-backlog--possible-improvements)). A **licence gate** (a
-build step that fails when a component may not ship) reads `evaluation`; the `notices` command
-itself does not fail on it, it only warns. Other outputs reuse the texts.
+copyright lines and texts — as JSON, for programs rather than people: Legattice's licence gate
+([5](#5-the-licence-gate)), and the checks a product still makes itself until they move into
+Legattice (BL-12 in [requirements.md](requirements.md#7-backlog--possible-improvements)). The gate
+reads `evaluation`; the `notices` command itself does not fail on it, it only warns. Other outputs
+reuse the texts.
 
 | Field | What |
 |---|---|
@@ -430,3 +467,151 @@ the run's page (**Annotations**, and in the step's log), in a terminal as a `::w
 line, and in `notices.json` under `unusedAdditions` — so you know to scan the new version. The run
 does not fail. Of the decision, the notices name only the ledger commit, never the scanned product
 commit, the date or the run: those change with every scan and would make every scan's notices differ.
+
+### 4.4 Has a scan changed them?
+
+Before a release, a product may want to know whether a fresh scan adds other notices than its
+committed `notice-additions.json` — the file the settings name as `additions`:
+
+```sh
+node ../legattice/src/scan/cli.mjs compare-additions --product . --scanned results/topics/notice-additions.json
+```
+
+They are compared by content: `source` (which scan, which ledger commit, when) and the order of keys
+do not count, the order of list items does. It prints the topics that are new, gone or changed, writes
+the GitHub output `changed` (`true` or `false`) and, when they differ, a section **Legattice: notice
+additions changed** in the job summary. It never fails on a difference: whether that blocks a release
+is the product's decision. It fails (usage error) on a missing or malformed file, or settings without
+`additions`.
+
+## 5. The licence gate
+
+The `notices` command warns about a component outside the policy, but does not fail. The **licence
+gate** is the build step that fails: the product runs it in CI on every build, after the notices
+are made or checked, and a release does not ship while it fails. It reads only the product's
+`notices.json` (and the list of system packages, 2.4), so it needs neither the lock files' packages
+nor the network, and takes a second.
+
+In the product's folder, with Legattice cloned beside it (section 1):
+
+```sh
+node ../legattice/src/scan/cli.mjs gate --product .
+```
+
+| Option | What |
+|---|---|
+| `--product P` | the product's folder (required) |
+| `--config F` | its settings file; default `P/foss/notices-config.json` |
+| `--block` | for a release: a notice addition for a version no longer shipped fails too (without it, a warning) |
+
+It **fails** on three kinds of finding, each reported apart, because each is fixed differently:
+
+| Finding | Fixed by |
+|---|---|
+| a component or system package whose `evaluation.pass` is `false` (3) | the policy (2.1): a clarification with evidence or a dated exception — or dropping the package |
+| a notice addition that cannot be applied (`problems` in `notices.json`), and with `--block` one for a version no longer shipped (`unusedAdditions`) | a new scan, deciding what it reopens, and its new `notice-additions.json` (section 4) |
+| a system package listed but without a result in `notices.json`, or one with a result but no longer listed: the notices are older than the list | making the notices again (the settings' `regenerate` commands) and committing them |
+
+Warnings recorded in `notices.json` (`warnings`; without `--block`, `unusedAdditions`) are shown and
+do not fail. Every finding is an annotation (titles `Policy`, `Notice addition`, `Notices out of
+date`, `Licence gate`) and appears in the run's summary under **Legattice licence gate**, each kind
+with what to do; for out-of-date notices, the commands to run.
+
+The gate trusts `notices.json` to match the product's lock files: run it after the `notices` command
+with `--check` (CI), or after writing the notices.
+
+## 6. The SBOM
+
+An **SBOM** (Software Bill of Materials) is a machine-readable list of the components a product
+ships. The `sbom` command writes one per build target, in the CycloneDX 1.6 JSON format, from the
+product's `notices.json`: like the gate, it needs neither the lock files' packages nor the network.
+
+In the product's folder, with Legattice cloned beside it (section 1):
+
+```sh
+node ../legattice/src/scan/cli.mjs sbom --product . --out-dir sbom
+```
+
+| Option | What |
+|---|---|
+| `--product P` | the product's folder (required) |
+| `--config F` | its settings file; default `P/foss/notices-config.json` |
+| `--out-dir D` | the folder to write to (required) |
+| `--targets T,…` | only these targets (their `triple`s in the settings' `cargo.targets`); default all |
+| `--version V` | the product's version; default `version` in the npm manifest (settings `npm.manifest`) |
+
+It writes `<name>-<label>.cdx.json` per target: `<name>` is the npm manifest's `name` (else the
+settings' `product.name`), `<label>` the target's `label`. A product without `cargo.targets` gets one
+file, labelled `all`. Each file lists the components of `notices.json` shipped on that target (their
+`platforms` name its label, or `all`), sorted, with:
+
+- the **licence**: the declared expression (`acknowledgement: declared`) — or, where a closed ledger
+  decision added licences (a notice addition, section 4), the **concluded** one: the declared
+  expression AND each added licence it does not already name (`acknowledgement: concluded`), e.g.
+  `MIT AND Xfig`. The declared expression and the topics are then kept as properties
+  (`legattice:declared-licence`, one `legattice:ledger-topic` per addition);
+- `scope: excluded` for a component used only to build (`build-time`), and the linkage as the
+  property `legattice:linkage`;
+- the property `legattice:licence-clarified` (the policy file's path) where the policy chose the
+  licence (2.1);
+- the purl (Cargo, npm) and the source repository.
+
+The system packages (2.4) are not in it: the SBOM of a built bundle lists them. The file has no
+timestamp and its serial number is derived from its content, so the same commit gives the same file
+(LGT-REQ-09). It **fails** (usage error) when `notices.json` is missing or malformed, when `--targets`
+names a target the settings do not have, or when no version is known.
+
+## 7. The vulnerability audit
+
+The `audit` command sorts the known vulnerabilities of the product's packages by what they mean for a
+release. It reads the reports of two tools the **product** runs — Legattice runs neither — and the
+product's `notices.json` (what ships):
+
+- `npm audit --json --package-lock-only` (npm; GitHub's advisory database), in the product's folder;
+- `cargo audit --json --file Cargo.lock` (Cargo; the RustSec database; needs
+  [cargo-audit](https://github.com/rustsec/rustsec/tree/main/cargo-audit) installed).
+
+```sh
+npm audit --json --package-lock-only > npm-audit.json
+cargo audit --json --file Cargo.lock > cargo-audit.json
+node ../legattice/src/scan/cli.mjs audit --product . --npm-report npm-audit.json --cargo-report cargo-audit.json
+```
+
+Both tools exit with 1 when they find something; their report is still the file they wrote.
+
+| Option | What |
+|---|---|
+| `--product P` | the product's folder (required) |
+| `--config F` | its settings file; default `P/foss/notices-config.json` |
+| `--npm-report F`, `--cargo-report F` | the tools' JSON reports; one is expected for each package manager of the settings (`npm`, `cargo`) |
+| `--block` | for a release: fail on what blocks (below); without it, the command only reports |
+| `--today D` | the day exceptions are compared with (`YYYY-MM-DD`); default today |
+
+Every finding gets one status:
+
+| Status | What | Blocks a release (`--block`) |
+|---|---|---|
+| `blocking` | a vulnerability in a package version that ships (`notices.json`), without a valid exception | yes |
+| `excepted` | the same, with an exception not yet expired | no |
+| `development` | a vulnerability in a version that does not ship (a development tool) | no |
+| `informational` | a RustSec warning: unmaintained, unsound, yanked | no |
+
+A report that is missing or not JSON (the tool did not run) is **not audited**; with `--block` that
+fails too, since nothing was checked. Each blocking finding and each missing report is an
+annotation (`Vulnerable shipped component`, `Vulnerability audit incomplete`): an error with
+`--block`, a warning without. The job summary gets a section **Legattice vulnerability audit** with
+every finding.
+
+**Exceptions** are a JSON file the settings name as `advisoryExceptions`:
+
+```json
+{ "exceptions": [
+  { "ecosystem": "cargo", "package": "glib", "advisory": "RUSTSEC-2024-0429",
+    "reason": "why the product is not affected, or why the risk is accepted", "expires": "2027-03-31" }
+] }
+```
+
+`advisory` is the advisory's id: for Cargo the RUSTSEC id or one of its aliases (`GHSA-…`, `CVE-…`),
+for npm the `GHSA-…` id only (npm audit reports no aliases). From the day after `expires` the
+finding blocks again. An exception that matches no shipped finding any more is reported as unused,
+to be removed.

@@ -298,7 +298,7 @@ is. `.github/actions/ledger` checks out the ledger repository for the workflows.
 ## Not yet
 
 - **Notices from the ledger.** A decision that adds a licence to a package is exported as a notice
-  addition ([notices.md](notices.md)); the product's notices tool reads it. The SBOM does not take
-  it yet.
+  addition ([notices.md](notices.md)); the product's notices tool reads it, and so does the product's SBOM
+  ([notices.md, 6](notices.md#6-the-sbom)). The scan's own SBOM does not take it yet (BL-7).
 - **Who may decide.** Git records who committed a decision; requiring a named reviewer's approval
   (CODEOWNERS plus branch protection) is left to the repository's settings.

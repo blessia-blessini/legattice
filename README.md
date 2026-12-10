@@ -94,16 +94,19 @@ and a full example: [scan.md](docs/scan.md#5-called-from-a-products-build). Vers
 ==REV-END==
 -->
 >
->**Status:** early: version 1, with notices for Cargo and npm; more package managers, a local scan,
-> and the checks products still run themselves today (a licence gate — failing a build when a
-> disallowed licence is present — an SBOM per target, a vulnerability audit) are still to come
+>**Status:** early: version 1, with notices for Cargo and npm; more package managers and a local scan
+> are still to come
 > (backlog in [docs/requirements.md](docs/requirements.md#7-backlog--possible-improvements)). Nothing
 > to install: a product calls Legattice. The workflow **Scan (ORT)** finds a product's package
 > managers by itself and spreads the ScanCode work over many jobs at once ([how it works](docs/scan.md)),
 > then lists the **open topics** — the findings a person must decide ([which and why](docs/topics.md)) —
 > and checks them against the **ledger**, the decisions people wrote down ([how](docs/ledger.md)).
 > The action **Legattice third-party notices** (command `notices`) writes a product's third-party
-> notices from its lock files and those decisions ([how](docs/notices.md)).
+> notices from its lock files and those decisions ([how](docs/notices.md)); the command `gate`, the
+> **licence gate**, fails a product's build when something it ships does not pass its policy
+> ([how](docs/notices.md#5-the-licence-gate)); the command `sbom` writes an SBOM per build target with
+> those decisions ([how](docs/notices.md#6-the-sbom)), and `audit` sorts a product's known
+> vulnerabilities by what blocks a release ([how](docs/notices.md#7-the-vulnerability-audit)).
 >
 > Legattice reports what the tools find and what people decided. It does not give legal advice;
 > licence decisions stay with a qualified person.
@@ -140,7 +143,7 @@ the scan leaves `ort.yml` out and calls the scan workflow with input `repository
 | :--- | :--- | :--- | :--- |
 | **Notices action** | writes or checks the product's third-party notices | a step in one of the product's jobs | `uses: blessia-blessini/legattice@v1` |
 | **Scan (ORT)** (reusable workflow) | ORT and ScanCode over the product, the open topics, checked against the ledger | a job of its own in the product's workflow, spread over many GitHub jobs | `uses: blessia-blessini/legattice/.github/workflows/scan.yml@v1` |
-| **Commands, local** | the same `notices` command, plus `drafts` and `fill-drafts`, which put a scan's open topics into your ledger clone as files to decide | PowerShell 7 or bash on your machine, in the product's folder, with Legattice cloned beside it ([2.4](#24-local-on-your-machine)) | `node ../legattice/src/scan/cli.mjs notices --product .` |
+| **Commands, local** | the same `notices` and `gate` commands, plus `drafts` and `fill-drafts`, which put a scan's open topics into your ledger clone as files to decide | PowerShell 7 or bash on your machine, in the product's folder, with Legattice cloned beside it ([2.4](#24-local-on-your-machine)) | `node ../legattice/src/scan/cli.mjs notices --product .` |
 
 A workflow or action call always names a version tag (`@v1`), never `@main`
 ([versions](docs/requirements.md#versions)). For the same reason, a local clone checks out the tag:

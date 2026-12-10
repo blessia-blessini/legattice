@@ -56,6 +56,7 @@ import { fileURLToPath } from 'node:url';
 import { licenceClass } from '../topics/licence-classes.mjs';
 import { attachAdditions, loadAdditions } from './apply-additions.mjs';
 import { inventoryFromMetadata, runCargoMetadata } from './cargo-inventory.mjs';
+import { embeddedOutputs, validateEmbeddedConfig } from './embedded.mjs';
 import { leafKey, parseExpression, splitLeafKey } from './expression.mjs';
 import { fallbackCopyright, findExhibitB, listLicenceFiles, selectTexts, shippedLicenceIds } from './licence-texts.mjs';
 import { enrichFromManifest, inventoryFromLockfile } from './npm-inventory.mjs';
@@ -96,7 +97,10 @@ export function validateConfig(config) {
     for (const key of ['intro', 'notes']) {
         if (config[key] !== undefined && !(Array.isArray(config[key]) && config[key].every(isText))) fail(`"${key}" must be a list of paragraphs`);
     }
-    for (const key of ['policy', 'licenceTexts', 'additions', 'extraComponents', 'extraSections']) {
+    if (config.regenerate !== undefined && !(Array.isArray(config.regenerate) && config.regenerate.length && config.regenerate.every(isText))) {
+        fail('"regenerate" must be a list of command lines');
+    }
+    for (const key of ['policy', 'licenceTexts', 'additions', 'extraComponents', 'extraSections', 'advisoryExceptions']) {
         if (config[key] !== undefined && !isText(config[key])) fail(`"${key}" must be a path`);
     }
     if (config.cargo !== undefined) {
@@ -110,12 +114,23 @@ export function validateConfig(config) {
         fail('"npm" needs "lockfile" (package-lock.json) and "manifest" (package.json)');
     }
     if (config.systemPackages !== undefined) validateSystemPackagesConfig(config.systemPackages, platformLabels(config));
+    if (config.embedded !== undefined) config.embedded = validateEmbeddedConfig(config.embedded, { npm: config.npm !== undefined });
     if (!config.cargo && !config.npm && !config.extraComponents && !config.systemPackages) fail('nothing to list: give "cargo", "npm", "extraComponents" or "systemPackages"');
     config.output = { ...DEFAULT_OUTPUT, ...(config.output ?? {}) };
     if (!isText(config.output.notices) || !isText(config.output.data)) fail('"output.notices" and "output.data" must be paths');
     return config;
 }
 // validateConfig END ******************************************
+
+
+//**************************************************************
+// outputFiles
+//**************************************************************
+/** Every file the notices command writes for these settings: notices, notices.json, embedded files. */
+export function outputFiles(config) {
+    return [config.output.notices, config.output.data, ...(config.embedded ?? []).map((e) => e.output)];
+}
+// outputFiles END *********************************************
 
 
 //**************************************************************
@@ -469,7 +484,11 @@ export function renderOutputs(config, inventory, { root, additionsName }) {
         additionsSource: inventory.additions.source,
         additionsFile: additionsName ?? undefined,
     });
-    const data = JSON.stringify(noticesData(config, inventory), null, 2) + '\n';
-    return [[config.output.notices, markdown], [config.output.data, data]];
+    const data = noticesData(config, inventory);
+    // Notices inside what the product makes (2.5), from the same data.
+    const embedded = config.embedded
+        ? embeddedOutputs(config.embedded, data, JSON.parse(fs.readFileSync(path.resolve(root, config.npm.lockfile), 'utf8')))
+        : [];
+    return [[config.output.notices, markdown], [config.output.data, JSON.stringify(data, null, 2) + '\n'], ...embedded];
 }
 // renderOutputs END *******************************************

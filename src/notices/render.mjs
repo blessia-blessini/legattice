@@ -427,12 +427,13 @@ export function renderNotices({
  * @param {{outcome?: string|null, failed?: string|null, notes?: {level: string, title: string, message: string}[]}} run
  * @returns {string} Markdown
  */
-export function renderNoticesSummary({ outcome = null, failed = null, notes = [] }) {
+export function renderNoticesSummary({ outcome = null, failed = null, notes = [], remake = null }) {
     const item = (n) => `- **${escapeInline(n.title)}:** ${escapeInline(n.message)}`;
     const errors = notes.filter((n) => n.level === 'error');
     const warnings = notes.filter((n) => n.level !== 'error');
     const lines = ['## Legattice third-party notices', ''];
     lines.push(failed ? `**Failed:** ${escapeInline(failed)}` : `**Result:** ${escapeInline(outcome ?? 'done')}`, '');
+    if (remake) lines.push(...remakeSteps(remake));
     if (errors.length) lines.push(`### Errors (${errors.length})`, '', ...errors.map(item), '');
     if (warnings.length) {
         lines.push(`### Warnings (${warnings.length})`, '',
@@ -444,3 +445,22 @@ export function renderNoticesSummary({ outcome = null, failed = null, notes = []
     return lines.join('\n');
 }
 // renderNoticesSummary END ************************************
+
+
+//**************************************************************
+// remakeSteps
+//**************************************************************
+/**
+ * The cheat sheet for out-of-date notices (LGT-REQ-10): where to run the
+ * product's commands (settings "regenerate") and which files to commit.
+ * @param {{commands: string[], files: string[]}} remake
+ * @returns {string[]} Markdown lines, ending with an empty line
+ */
+export function remakeSteps({ commands, files }) {
+    return [
+        'In any terminal, in the product\'s folder (the top folder of its clone), on this branch:', '',
+        '```sh', ...commands, '```', '',
+        `and commit ${files.map((f) => `\`${String(f).replace(/`/g, "'")}\``).join(', ')}.`, '',
+    ];
+}
+// remakeSteps END *********************************************
