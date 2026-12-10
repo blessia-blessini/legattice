@@ -38,7 +38,7 @@ Three things, each usable on its own:
 ### Requirements on a product that uses Legattice (the client)
 
 These are **targets**. Where the products do not meet them yet, the column *Today* says so and the
-backlog tracks the work (BL-12, BL-13). *Kind* says how a requirement is checked: **test** by a test or
+[backlog](#7-backlog--possible-improvements) tracks the work (BL-12, BL-13). *Kind* says how a requirement is checked: **test** by a test or
 a command; **rule** in review, because it is about how people and agents work.
 
 | Id | Kind | Requirement | Today |

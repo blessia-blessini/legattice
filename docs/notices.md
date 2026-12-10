@@ -46,7 +46,8 @@ When a person decides that a finding is *not* a licence of the package (a false 
 two examples above), it stays out of the notices. There is no outcome called "false positive": the
 person closes the topic as `not-shipped` when the file with the finding is not part of the product
 (like the `deny.toml`), or as `accept-as` with the licence the package declares, which adds nothing
-([outcomes](ledger.md#outcomes)); or the product excludes the file from the scan in its `ort.yml`.
+([outcomes](ledger.md#outcomes)); or the product excludes the file from the scan in its `ort.yml` (ORT's settings file, kept in the
+[ledger repository](ledger.md#the-ledger-repository)).
 
 **Why does Legattice write its own notices instead of ORT's?** ORT has a notice reporter of its own
 (its default template writes a file named `NOTICE_DEFAULT`). It is built to be shaped by ORT's own
@@ -162,7 +163,7 @@ the file is missing — so a typo in the path, or a deleted file, does not go un
 | `intro` | a list of paragraphs (`["…", "…"]`, each a string) that replace the default introduction (licence sentence, what the file lists). The sentence naming the inputs always follows |
 | `notes` | a list of paragraphs after the counts; default: what "linked" and "build-time" mean |
 | `cargo.manifests` | a list: the `Cargo.toml` of each package that ships; their crates are listed together |
-| `cargo.targets` | Cargo only: a list of `{ "triple", "label" }` (a Rust target triple and a short label); each crate is listed with the targets it ships on. None: every platform's crates, as "all" |
+| `cargo.targets` | Cargo only: a list of `{ "triple", "label" }` (a Rust target triple such as `x86_64-unknown-linux-gnu` — `rustup target list` shows them — and a short label); each crate is listed with the targets it ships on. None: every platform's crates, as "all" |
 | `npm.lockfile`, `npm.manifest` | `package-lock.json` and `package.json`: the production dependencies (no dev dependencies). One pair per product |
 | `extraComponents` | the path of a JSON file of what no lock file lists ([2.2](#22-components-no-lock-file-lists)) |
 | `policy` | the path of the product's licence policy, a JSON file ([2.1](#21-the-policy-file)). None: every licence is allowed, and of "A OR B" the one whose text the package ships is used |
@@ -213,9 +214,9 @@ to choose the licence of each package; whether a package passes the policy is on
 | `denied` | a list of licences that must not ship; no exception lifts them |
 | `allowedExceptions` | a list of `WITH` exceptions (e.g. `LLVM-exception`, as in `Apache-2.0 WITH LLVM-exception`) that keep the base licence's class; any other one needs review |
 | `preference` | a list: of "A OR B" options the policy rates equally, the one whose text the package ships wins; after that, the first in this list |
-| `clarifications` | the licence of a package whose metadata is wrong or missing — for example a package that declares none. Each needs `ecosystem`, `name`, the exact `version` (`"*"` only for `ecosystem: "debian"`), `license` (an SPDX expression) and `evidence`: `file`, the file inside the package that proves it, and `sha256`, that file's SHA-256 as 64 lower-case hex characters (`sha256sum <file>` in bash, `(Get-FileHash <file>).Hash.ToLower()` in PowerShell 7). When the file changes, the clarification is reported, so a person looks again |
+| `clarifications` | the licence of a package whose metadata is wrong or missing — for example a package that declares none. Each needs `ecosystem`, `name`, the exact `version` (`"*"` only for `ecosystem: "debian"`, the system packages of a Linux bundle, which a product lists itself), `license` (an SPDX expression) and `evidence`: `file`, the file inside the package that proves it, and `sha256`, that file's SHA-256 as 64 lower-case hex characters (`sha256sum <file>` in bash, `(Get-FileHash <file>).Hash.ToLower()` in PowerShell 7). When the file changes, the clarification is reported, so a person looks again |
 | `exceptions` | a package whose licence is neither allowed nor denied, accepted until `expires`. Each needs `ecosystem`, `name`, the exact `version` (`"*"` only for `debian`), `reason` and `expires` (`YYYY-MM-DD`); it holds through that day and is reported as expired from the day after. (A ledger decision's `expires` works differently: the topic reopens on that day itself, [ledger.md](ledger.md#a-decision)) |
-| `sharedLibrary`, `separateProgram` | each `{ "allowed": [...], "obligation": {...} }`, for a component with that `linkage` (2.2): a licence listed here is allowed, or allowed with its note, for such a component; a licence not listed here is judged by the lists above, as for any component |
+| `sharedLibrary`, `separateProgram` | each `{ "allowed": [...], "obligation": {...} }`, for a component with the `linkage` `shared-library` or `separate-program` (2.2): a licence listed here is allowed, or allowed with its note, for such a component; a licence not listed here is judged by the lists above, as for any component |
 
 A licence a package uses that is in none of the lists "needs review": recorded as a problem in
 `notices.json` unless an unexpired exception names the package.
@@ -286,7 +287,7 @@ itself does not fail on it, it only warns. Other outputs reuse the texts.
 | `format` | 1 |
 | `product` | `name`, and `licence` when the settings give one |
 | `additionsSource` | the `source` of the notice additions applied (4.2), or `null` |
-| `components[]` | `ecosystem`, `name`, `version`, `declared`, `used` (licences used), `linkage`, `platforms`, `repository`, `sourceOffer` (the URL of this version's source, or `null`), `copyrights`, `texts[]` (`id`, `source`: package / standard / template, `file`, `key`), `noticeFiles[]` (`name`, `key`), `additions[]` (`topic`, `licences`, `copyrights`, `texts`, `quotes`, `unquoted`), `obligation`, `evaluation` (`pass`; `category`: `allowed`, `obligation`, `review` or `denied`; `clarified`; `problems`, a list of sentences) |
+| `components[]` | `ecosystem`, `name`, `version`, `declared`, `used` (licences used), `linkage`, `platforms`, `repository`, `sourceOffer` (the URL of this version's source, or `null`), `copyrights`, `texts[]` (`id`, `source`: `package` (its own file), `standard` (from `licenses/`) or `template` (a standard text filled in for each copy; no file shipped), `file`, `key`), `noticeFiles[]` (`name`, `key`), `additions[]` (`topic`, `licences`, `copyrights`, `texts`, `quotes`, `unquoted`), `obligation`, `evaluation` (`pass`; `category`: `allowed`, `obligation`, `review` or `denied`; `clarified`; `problems`, a list of sentences) |
 | `texts` | key → text, for every `key` above (the anchors of the Markdown file) |
 | `problems` | additions that cannot be applied: a file missing from the installed package or differing from it by SHA-1, an added licence the policy denies or leaves for review, or a licence with neither a standard text nor a quotable excerpt. The command fails on any of them, so the list is empty in a written file |
 | `unusedAdditions` | additions for versions no longer shipped |

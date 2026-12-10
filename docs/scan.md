@@ -172,7 +172,7 @@ caller; GitHub does not start it otherwise.
 | `repository_config` | `ort.yml` | ORT's repository configuration (what the product does not ship), a path in the ledger repository; `''` for none |
 | `ledger` | `ledger` | the folder of decisions in the ledger repository; `''` for none |
 | `block_at` | `none` | `high`, `medium` or `low`: the scan fails while an undecided topic reaches that severity (the reports are still written) |
-| `package_managers` | `''` | empty: ORT finds them; or a list such as `Cargo,NPM` |
+| `package_managers` | `''` | empty: ORT finds them; or a list of ORT's names such as `Cargo,NPM`; a run with `''` writes the ones it found to `managers.txt` in its `plan` artifact |
 | `shards` | `16` | the most scan jobs running at once, 1 to 18 |
 | `scan` | `true` | `false`: no ScanCode, only the package list and reports |
 | `fresh` | `false` | `true`: scan everything again, without the results of earlier runs |

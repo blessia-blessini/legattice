@@ -11,7 +11,8 @@ from lock files alone, or **deep scans** with human decisions tracked in a ledge
 
 A product that ships open-source packages must pass on their licences and copyright lines (its
 third-party notices). Give Legattice a product (its Git repository, at a tag, branch or commit) and
-it produces those notices, a Software Bill of Materials (SBOM, in CycloneDX format), and a list of
+it produces those notices, a Software Bill of Materials (SBOM: a machine-readable list of the
+product's packages, versions and licences, in the standard CycloneDX format), and a list of
 **open topics**: the findings a machine cannot settle — a package that declares no licence, a
 declared licence that is not permissive, or a licence found in a package's files that the package
 does not declare ([which and why](docs/topics.md)). A person closes each topic with a written
@@ -23,11 +24,12 @@ when its decision expires.
 
 - **Shallow notices** (`blessia-blessini/legattice@v1` or the local `notices` command): builds
   `THIRD-PARTY-NOTICES.md` and `foss/notices.json` from lock files (`Cargo.lock`,
-  `package-lock.json`), optional policy, and `extraComponents` — no scan, no ledger repository, no
+  `package-lock.json`), an optional [licence policy](docs/notices.md#21-the-policy-file), and
+  [`extraComponents`](docs/notices.md#22-components-no-lock-file-lists) for what no lock file lists — no scan, no ledger repository, no
   secrets. Only [section 1](#1-use-it) (and `foss/notices-config.json`) is needed.
-- **Deep scan and notices** (`scan.yml@v1` + ledger repository + `notices`): runs ORT and ScanCode
+- **Deep scan and notices** (the reusable workflow `scan.yml@v1` + ledger repository + `notices`): runs ORT and ScanCode
   over every package file, tracks undecided findings (**open topics**) in your **ledger repository**,
-  and feeds human decisions back into **deep notices** via `notice-additions.json`. Sections 2.1 to
+  and feeds human decisions back into **deep notices** via `notice-additions.json`, a file the scan writes. Sections 2.1 to
   2.5 set it up.
 
 The scanning itself is done by two existing open-source tools, run as separate programs: the
@@ -53,7 +55,8 @@ build is Legattice's first user and where most examples in these docs come from.
 ## 1. Use it
 
 In a product's GitHub workflow, after checking the product out (and, for npm, installing its packages
-with `npm ci --ignore-scripts`), to write or check its third-party notices:
+with `npm ci --ignore-scripts` — Legattice only reads the installed files, so no package's install
+script needs to run), to write or check its third-party notices:
 
 ```yaml
 - uses: blessia-blessini/legattice@v1
@@ -85,9 +88,11 @@ of its own: `uses: blessia-blessini/legattice/.github/workflows/scan.yml@v1`. It
 and a full example: [scan.md](docs/scan.md#5-called-from-a-products-build). Versions:
 [docs/requirements.md](docs/requirements.md#versions).
 
-> ==REV20261209-01==: update this status -- assume that the BL12, BL1, BL2 and BL14 will be the least done when we publish
+<!--
+==REV20261209-01==: update this status -- assume that the BL12, BL1, BL2 and BL14 will be the least done when we publish
    Check for the rest of the BLs before you  
 ==REV-END==
+-->
 >
 >**Status:** early: version 1, with notices for Cargo and npm; more package managers, a local scan,
 > and the checks products still run themselves today (a licence gate — failing a build when a
@@ -119,7 +124,7 @@ This section sets up the second of the [two modes](#legattice) described at the 
 
 Why a repository of its own for the decisions: why a topic was decided, and who decided, may be worth
 keeping private while the product and its scan are public. Keep private reasons only in
-`ledger/*.json` (`rationale`, `decidedBy`), never in `ort.yml`: ORT copies the whole `ort.yml`,
+`ledger/*.json` (`rationale`, `decidedBy`; see [a decision](docs/ledger.md#a-decision)), never in `ort.yml`: ORT copies the whole `ort.yml`,
 comments included, into the scan's results, which a public product's run lets anyone download
 ([PRIVACY.md](PRIVACY.md#where-scan-data-stays-at-rest)). To start,
 `ledger/` holds only a `README.md` (Git keeps no empty folder). A product that excludes nothing from
@@ -135,7 +140,7 @@ the scan leaves `ort.yml` out and calls the scan workflow with input `repository
 | :--- | :--- | :--- | :--- |
 | **Notices action** | writes or checks the product's third-party notices | a step in one of the product's jobs | `uses: blessia-blessini/legattice@v1` |
 | **Scan (ORT)** (reusable workflow) | ORT and ScanCode over the product, the open topics, checked against the ledger | a job of its own in the product's workflow, spread over many GitHub jobs | `uses: blessia-blessini/legattice/.github/workflows/scan.yml@v1` |
-| **Commands, local** | the same `notices` command, plus `drafts` and `fill-drafts`, which put a scan's open topics into your ledger clone as files to decide | PowerShell 7 or bash on your machine, in the product's folder | `node ../legattice/src/scan/cli.mjs notices --product .` |
+| **Commands, local** | the same `notices` command, plus `drafts` and `fill-drafts`, which put a scan's open topics into your ledger clone as files to decide | PowerShell 7 or bash on your machine, in the product's folder, with Legattice cloned beside it ([2.4](#24-local-on-your-machine)) | `node ../legattice/src/scan/cli.mjs notices --product .` |
 
 A workflow or action call always names a version tag (`@v1`), never `@main`
 ([versions](docs/requirements.md#versions)). For the same reason, a local clone checks out the tag:
@@ -280,8 +285,7 @@ deploy key.
 
 The product may name its two secrets as it likes; it maps them onto `ledger_repository` and
 `ledger_key` in its call ([how](docs/scan.md#5-called-from-a-products-build)). Without them the scan
-looks in Legattice's own files, which hold no product's ledger or `ort.yml`: with the default
-`repository_config: ort.yml` it stops at its step "Check out the ledger" and says so. The
+has no ledger repository to read: with the default `repository_config: ort.yml` it stops at its step "Check out the ledger" and says so. The
 commands to create the key and set both secrets, for PowerShell 7 and bash, are in
 [docs/ledger.md](docs/ledger.md#the-ledger-repository).
 
@@ -369,14 +373,16 @@ any modified version of Legattice. If you modify Legattice, you may extend this 
 version, but you are not obliged to do so; if you do not wish to, delete this exception statement
 from your version.
 
-The licence texts and copyright notices a report reproduces (and all outputs of leggatice, 
+The licence texts and copyright notices a report reproduces (and all outputs of Legattice
 related to this product) belong to the components they describe
 and remain under those components' licences.
 
-==REV20261209-01==: please review and corret the corrections above. I simply want to assure a user that 
-   all produced leggatice outputs using legattice leggaly (without violating the licences) will remain
+<!--
+==REV20261209-01==: please review and correct the corrections above. I simply want to assure a user that 
+   all produced Legattice outputs using Legattice legally (without violating the licences) will remain
    owned by the user  
 ==REV-END==
+-->
 
 
 ### 4.3 TRADEMARKS
@@ -390,10 +396,12 @@ it as different from the original and must not present it as Legattice (for the 
 term under its section 7(c)). A private clone or fork that is not distributed and not offered to
 others over a network, and a public fork used only to propose changes to Legattice, are not affected.
 
+<!--
 ==REV20261209-01==: does `distribution` include forking for the sake of keeping a used action stable 
    because tags alone do not guarantee it ...  
 	 should this be an exception for the "copy"  
 ==REV-END==
+-->
 
 ### 4.4 PRIVACY
 
@@ -403,8 +411,10 @@ and other workflow artifacts) stay at rest on GitHub, which services a run talks
 to the data of contributors and of people who write to the publisher:
 [PRIVACY.md](PRIVACY.md#where-scan-data-stays-at-rest).
 
+<!--
 ==REV20261209-01==: 1. The publisher ( is it defined if this is blessia ) 
 ==REV-END==
+-->
 
 ### 4.5 CONTRIBUTING
 

@@ -43,9 +43,10 @@ declares a licence; when both or neither do, the one with more findings. Its fin
   (In Lattice's scan: 271.)
 - **Unidentified references:** "see LICENSE" and similar, which ScanCode cannot name. (266.)
 
-Where a finding is: a licence file at the top of the package, a licence file in a folder, source,
-readme or metadata, docs text, or tests/examples/docs (by folder name such as `tests/`,
-`examples/`, `docs/`, or a name such as `*.test.js`). Only the first three make topics.
+Where a finding is decides whether it makes a topic. Three places make topics: (1) a licence file at
+the top of the package, (2) a licence file in a folder, (3) source. Three are only counted:
+(4) readme or metadata, (5) docs text, (6) tests, examples, docs (by folder name such as `tests/`,
+`examples/`, `docs/`, or a name such as `*.test.js`).
 
 ## How urgent
 
