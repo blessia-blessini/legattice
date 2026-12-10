@@ -825,10 +825,13 @@ async function makeNotices(values, { log, say, today, cargoMetadata }) {
     const inventory = await collect({ root, config, additionsFile, today: values.today ?? today, cargoMetadata });
     for (const line of [...inventory.warnings, ...inventory.additions.unused]) say('warning', 'Notices', line);
     // Recorded in notices.json (evaluation.pass); said here too, so it is not seen only by a gate that reads it.
-    const failing = inventory.entries.filter((e) => !e.evaluation.pass);
+    const failing = [
+        ...inventory.entries.filter((e) => !e.evaluation.pass).map((e) => `${e.component.name} ${e.component.version}`),
+        ...(inventory.system?.packages ?? []).filter((p) => !p.evaluation.pass).map((p) => `${p.item.package} (system package)`),
+    ];
     if (failing.length) {
         say('warning', 'Policy', `${failing.length} component(s) do not pass the policy (notices.json,`
-            + ` evaluation.problems): ${failing.map((e) => `${e.component.name} ${e.component.version}`).join(', ')}`);
+            + ` evaluation.problems): ${failing.join(', ')}`);
     }
     if (inventory.additions.problems.length) {
         for (const line of inventory.additions.problems) say('error', 'Notice addition', line);

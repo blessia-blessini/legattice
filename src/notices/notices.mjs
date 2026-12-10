@@ -61,6 +61,7 @@ import { fallbackCopyright, findExhibitB, listLicenceFiles, selectTexts, shipped
 import { enrichFromManifest, inventoryFromLockfile } from './npm-inventory.mjs';
 import { COPYLEFT_TYPES, evaluateComponent, licenceTypeMap, loadPolicy, obligationNote, unusedPolicyEntries } from './policy.mjs';
 import { additionText, licenceBody, renderNotices, textKey } from './render.mjs';
+import { collectSystemPackages, renderSystemSection, systemPackagesData, validateSystemPackagesConfig } from './system-packages.mjs';
 
 export const CONFIG_FORMAT = 1;
 export const DATA_FORMAT = 1;
@@ -108,12 +109,28 @@ export function validateConfig(config) {
     if (config.npm !== undefined && !(isText(config.npm?.lockfile) && isText(config.npm?.manifest))) {
         fail('"npm" needs "lockfile" (package-lock.json) and "manifest" (package.json)');
     }
-    if (!config.cargo && !config.npm && !config.extraComponents) fail('nothing to list: give "cargo", "npm" or "extraComponents"');
+    if (config.systemPackages !== undefined) validateSystemPackagesConfig(config.systemPackages, platformLabels(config));
+    if (!config.cargo && !config.npm && !config.extraComponents && !config.systemPackages) fail('nothing to list: give "cargo", "npm", "extraComponents" or "systemPackages"');
     config.output = { ...DEFAULT_OUTPUT, ...(config.output ?? {}) };
     if (!isText(config.output.notices) || !isText(config.output.data)) fail('"output.notices" and "output.data" must be paths');
     return config;
 }
 // validateConfig END ******************************************
+
+
+//**************************************************************
+// platformTargets, platformLabels
+//**************************************************************
+/** The product's build targets, or one target "all" when it does not tell them apart. */
+export function platformTargets(config) {
+    return config.cargo?.targets?.length ? config.cargo.targets : [{ triple: null, label: 'all' }];
+}
+
+/** The labels of platformTargets. */
+export function platformLabels(config) {
+    return platformTargets(config).map((t) => t.label);
+}
+// platformTargets, platformLabels END ************************
 
 
 //**************************************************************
@@ -255,13 +272,14 @@ export function productIsGplFamily(licence) {
  * @param {string} options.today YYYY-MM-DD
  * @param {(manifest: string, triple: string|null) => Promise<object>} [options.cargoMetadata] injectable for tests
  * @returns {Promise<{policy: object|null, targets: object[], entries: object[], standardTexts: Record<string,string>,
- *   additions: {source: object|null, problems: string[], unused: string[]}, warnings: string[]}>}
+ *   additions: {source: object|null, problems: string[], unused: string[]}, warnings: string[],
+ *   system: {settings: object, packages: object[]}|null}>}
  */
 export async function collect({ root, config, additionsFile, today, cargoMetadata = runCargoMetadata }) {
     const at = (rel) => path.resolve(root, rel);
     const policy = config.policy ? loadPolicy(at(config.policy)) : null;
     const standardTexts = loadStandardTexts([STANDARD_TEXTS_DIR, ...(config.licenceTexts ? [at(config.licenceTexts)] : [])]);
-    const targets = config.cargo?.targets?.length ? config.cargo.targets : [{ triple: null, label: 'all' }];
+    const targets = platformTargets(config);
     const labels = targets.map((t) => t.label);
     const merged = new Map();
 
@@ -330,8 +348,10 @@ export async function collect({ root, config, additionsFile, today, cargoMetadat
             warnings.push(`${e.component.ecosystem}:${e.component.name}@${e.component.version}: copyleft licence, but no source location of exactly this version is known; give "sourceArchive" for it`);
         }
     }
-    for (const line of unusedPolicyEntries(policy, entries.map((e) => e.component))) warnings.push(`unused policy entry ${line}`);
-    return { policy, targets, entries, standardTexts, licenceTypes: types, additions: { source: additionsData?.source ?? null, problems, unused }, warnings };
+    const system = config.systemPackages ? collectSystemPackages({ root, settings: config.systemPackages, labels, policy, today }) : null;
+    const judged = [...entries.map((e) => e.component), ...(system?.packages ?? []).map((p) => p.component)];
+    for (const line of unusedPolicyEntries(policy, judged)) warnings.push(`unused policy entry ${line}`);
+    return { policy, targets, entries, standardTexts, licenceTypes: types, additions: { source: additionsData?.source ?? null, problems, unused }, warnings, system };
 }
 // collect END *************************************************
 
@@ -354,6 +374,7 @@ export function introParagraphs(config, additionsName) {
         ...(config.cargo ? ['Cargo.lock'] : []),
         ...(config.npm ? [path.posix.basename(config.npm.lockfile)] : []),
         ...(config.extraComponents ? [config.extraComponents] : []),
+        ...(config.systemPackages ? [config.systemPackages.list] : []),
         ...(additionsName ? [additionsName] : []),
     ];
     const list = inputs.length > 1 ? `${inputs.slice(0, -1).join(', ')} and ${inputs.at(-1)}` : inputs[0];
@@ -369,7 +390,7 @@ export function introParagraphs(config, additionsName) {
  * notices.json: what THIRD-PARTY-NOTICES.md says, as data (docs/notices.md).
  * Texts are keyed like the anchors of the Markdown file.
  */
-export function noticesData(config, { entries, standardTexts, additions, warnings }) {
+export function noticesData(config, { entries, standardTexts, additions, warnings, system = null }) {
     const texts = {};
     const keyOf = (body) => {
         const key = textKey(body);
@@ -409,6 +430,7 @@ export function noticesData(config, { entries, standardTexts, additions, warning
         product: { name: config.product.name, ...(config.product.licence ? { licence: config.product.licence } : {}) },
         additionsSource: additions.source,
         components,
+        ...(system ? { systemPackages: systemPackagesData(system) } : {}),
         texts: Object.fromEntries(Object.entries(texts).sort(([a], [b]) => a.localeCompare(b, 'en'))),
         problems: additions.problems,
         unusedAdditions: additions.unused,
@@ -430,9 +452,12 @@ export function noticesData(config, { entries, standardTexts, additions, warning
  */
 export function renderOutputs(config, inventory, { root, additionsName }) {
     const name = config.product.name;
-    const extraSections = config.extraSections
-        ? fs.readFileSync(path.resolve(root, config.extraSections), 'utf8').replace(/\r\n?/g, '\n').replace(/\n+$/, '').split('\n').concat('')
-        : [];
+    const extraSections = [
+        ...(inventory.system ? renderSystemSection(inventory.system) : []),
+        ...(config.extraSections
+            ? fs.readFileSync(path.resolve(root, config.extraSections), 'utf8').replace(/\r\n?/g, '\n').replace(/\n+$/, '').split('\n').concat('')
+            : []),
+    ];
     const markdown = renderNotices({
         entries: inventory.entries,
         standardTexts: inventory.standardTexts,

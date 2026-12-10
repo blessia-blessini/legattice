@@ -169,6 +169,7 @@ the file is missing — so a typo in the path, or a deleted file, does not go un
 | `policy` | the path of the product's licence policy, a JSON file ([2.1](#21-the-policy-file)). None: every licence is allowed, and of "A OR B" the one whose text the package ships is used |
 | `licenceTexts` | the path of a folder of the product's own `<SPDX id>.txt`; they win over Legattice's (`licenses/`) |
 | `additions` | optional, a path: where the product keeps its notice-additions.json (section 4); a file not there yet is skipped, with a warning |
+| `systemPackages` | Debian or Ubuntu packages the product bundles, for example inside a Linux AppImage: `list`, `heading` and more ([2.4](#24-system-packages)) |
 | `extraSections` | the path of one Markdown file placed after the components (a product's own sections) |
 | `output.notices`, `output.data` | paths; default `THIRD-PARTY-NOTICES.md`, `foss/notices.json` |
 
@@ -273,6 +274,48 @@ the same policy as every other component; its entry says "build-time".
 
 Each distinct text appears once at the end, under an anchor derived from its content.
 
+### 2.4 System packages
+
+A product that bundles packages of a Debian or Ubuntu system (for example the libraries inside a
+Linux AppImage, the self-contained Linux package) lists them itself: no lock file names them. A
+person reads each package's copyright file once and writes the licence it gives. In the settings:
+
+```json
+"systemPackages": {
+  "list": "foss/appimage-packages.json",
+  "heading": "Linux AppImage system libraries",
+  "intro": ["What the AppImage carries and where its copyright files are.", "**Written offer.** …"],
+  "platforms": ["linux-x64", "linux-arm64"]
+}
+```
+
+and the list file:
+
+```json
+{
+  "packages": [
+    { "package": "libglib2.0-0t64", "source": "glib2.0", "license": "LGPL-2.1-or-later", "note": "GLib" },
+    { "package": "libdbus-1-3", "source": "dbus", "license": "AFL-2.1 OR GPL-2.0-or-later", "platforms": ["linux-x64"] }
+  ]
+}
+```
+
+| Field | What |
+|---|---|
+| `list` | required: the path of the list file |
+| `heading` | required: the title of the section in `THIRD-PARTY-NOTICES.md` |
+| `intro` | a list of paragraphs under the heading: what the bundle carries, where the copyright files are, the written offer for the source code — the product's own words |
+| `platforms` | the `cargo.targets` labels the packages ship on; default: all of them |
+| `linkage` | `shared-library` (default), `separate-program` or `linked`; which part of the policy applies |
+| `packages[]` in the list | `package` and `source` (the Debian package and its source package), `license` (an SPDX expression) are required; `note` and `platforms` (a subset of the section's) are optional. Other fields are left alone, so the product can keep, for example, the hash of each copyright file there for its own checks |
+
+Each package is judged with the product's policy as `debian:<package>@*`: the version changes with the
+build image, so a policy clarification or exception for it uses version `"*"`. The notices get the
+section after the components, before the licence texts: the heading, the paragraphs, and one row per
+package (package, source package, licence, platforms — "all" when on every platform of the section —
+and the note). `notices.json` gets each package with its evaluation under `systemPackages` (3).
+Versions are not listed: an SBOM of the built bundle names them.
+
 ## 3. notices.json
 
 `foss/notices.json` holds what `THIRD-PARTY-NOTICES.md` says — every component, its licences,
@@ -290,6 +333,7 @@ itself does not fail on it, it only warns. Other outputs reuse the texts.
 | `components[]` | `ecosystem`, `name`, `version`, `declared`, `used` (licences used), `linkage`, `platforms`, `repository`, `sourceOffer` (the URL of this version's source, or `null`), `copyrights`, `texts[]` (`id`, `source`: `package` (its own file), `standard` (from `licenses/`) or `template` (a standard text filled in for each copy; no file shipped), `file`, `key`), `noticeFiles[]` (`name`, `key`), `additions[]` (`topic`, `licences`, `copyrights`, `texts`, `quotes`, `unquoted`), `obligation`, `evaluation` (`pass`; `category`: `allowed`, `obligation`, `review` or `denied`; `clarified`; `problems`, a list of sentences) |
 | `texts` | key → text, for every `key` above (the anchors of the Markdown file) |
 | `problems` | additions that cannot be applied: a file missing from the installed package or differing from it by SHA-1, an added licence the policy denies or leaves for review, or a licence with neither a standard text nor a quotable excerpt. The command fails on any of them, so the list is empty in a written file |
+| `systemPackages[]` | only with the setting of the same name (2.4): `ecosystem` (`debian`), `name`, `source`, `license`, `linkage`, `platforms`, `note`, `evaluation` as for a component. A licence gate reads them as it reads `components` |
 | `unusedAdditions` | additions for versions no longer shipped |
 | `warnings` | copyleft components without a known source location; unused policy entries |
 
