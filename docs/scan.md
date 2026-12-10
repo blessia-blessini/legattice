@@ -1,13 +1,23 @@
 # How a scan runs
 
+<!-- Section numbers (keep them): every heading from ## to ###### carries its number, in order:
+"## 1. Title", "### 1.1 Title", "#### 1.1.1 Title", up to "###### 1.1.1.1.1 Title". Whoever adds,
+removes or moves a section, a person or an AI agent, renumbers the headings and updates every link to
+their anchors (for example #5-called-from-a-products-build), in this file and in the files that link
+here. test/docs/headings.test.mjs checks the numbering. -->
+
 The workflow **Scan (ORT)** (`.github/workflows/scan.yml`) finds out what a product is made of and
-which licences each part carries. It uses the OSS Review Toolkit (ORT), a separate program, and
-ScanCode inside it, which reads every file of every package for licence and copyright texts.
+which licences each part carries. It uses the
+[OSS Review Toolkit (ORT)](https://github.com/oss-review-toolkit/ort), a separate program, and
+[ScanCode](https://github.com/aboutcode-org/scancode-toolkit) inside it, which reads every file of
+every package for licence and copyright texts.
 
-ScanCode is slow: Lattice's npm packages alone took 74 minutes in one job. So the scan is cut into
-pieces that run side by side, up to 18 jobs at once.
+ScanCode is slow: in [Lattice](https://github.com/blessia-blessini/lattice) (a desktop Markdown
+editor with Rust and npm packages, the first product to use Legattice and the source of the examples
+below), npm packages alone took 74 minutes in one job. So the scan is cut into pieces that run side
+by side, up to 18 jobs at once.
 
-## The three kinds of job
+## 1. The three kinds of job
 
 ```
  broker (1 job)                         what is there, and who scans what
@@ -27,7 +37,8 @@ pieces that run side by side, up to 18 jobs at once.
       7. write down how long everything took (for the next guess)
       8. list the open topics: what a person must decide (docs/topics.md),
          after the decisions already made (docs/ledger.md)
-      9. write the reports: SBOM, web page (notices: docs/notices.md)
+      9. write the reports: CycloneDX SBOM, ORT WebApp HTML report
+         (third-party notices are generated separately: docs/notices.md)
 ```
 
 **Nothing is assumed about the product.** The broker does not know beforehand whether it scans
@@ -36,7 +47,7 @@ Rust, JavaScript or C++: ORT looks for the files that define packages (`Cargo.to
 manager owns — for example C or C++ sources copied into the repository — belong to a project ORT
 calls *Unmanaged*, and are scanned with the product's own files.
 
-## The pieces
+## 2. The pieces
 
 A piece ("work unit") is one of:
 
@@ -48,7 +59,7 @@ A piece ("work unit") is one of:
 C/C++ that comes through Conan or Bazel, or that is declared in an SPDX document file, is a package
 and is spread like any other.
 
-## How long will a piece take?
+## 3. How long will a piece take?
 
 The broker guesses, best guess first:
 
@@ -77,7 +88,7 @@ or ran out of time. Its job summary says how many pieces that were.
 **An incomplete scan fails.** ScanCode may spend 10 minutes on one file. If a file still runs out of
 time, or ScanCode reports any other error, the merge job fails and its results are not kept.
 
-## What is kept between runs
+## 4. What is kept between runs
 
 Every clean scan leaves one artifact behind, the **store** `ort-store_<owner>_<name>` of the scanned
 product (e.g. `ort-store_blessia-blessini_lattice`), and the next scan of the same product in the same
@@ -101,7 +112,7 @@ takes it only from a run of that repository started by a push, by hand or by sch
 fork or a pull request, whose author could put anything in it. It checks at most the 10 newest. The
 shards and the merge job then download that same store, so all jobs work from one snapshot.
 
-### When everything is scanned again
+### 4.1 When everything is scanned again
 
 When no store can be used, the scan is much longer. The broker then puts a warning on the run
 ("Full scan") and a section **Earlier scan results** in its job summary, naming the reason:
@@ -109,7 +120,7 @@ When no store can be used, the scan is much longer. The broker then puts a warni
 | Reason                                    | What happened                                                                 |
 | ----------------------------------------- | ----------------------------------------------------------------------------- |
 | no earlier scan results were found        | the repository's first scan, or none was kept                                 |
-| a scan of everything was asked for by this run | input `fresh` (Lattice: ForceDeepScan): no store is looked for (on purpose); the new results are kept as usual |
+| a scan of everything was asked for by this run | input `fresh` (a product's workflow may expose this under its own name): no store is looked for (on purpose); the new results are kept as usual |
 | the earlier scan results have expired     | no scan for more than 90 days                                                 |
 | … come from runs that are not trusted     | only stores of forks or pull requests, or none among the 10 newest from a trusted run |
 | … could not be looked up                  | the GitHub API failed; for a calling workflow, usually `actions: read` not granted |
@@ -124,10 +135,10 @@ says how many results this run scanned and how many came from earlier runs.
 
 A failed lookup or download never fails the scan: it only makes it slower.
 
-## Called from a product's build
+## 5. Called from a product's build
 
-A product can run the scan inside its own build, so a release waits for it (Lattice's release build
-does). The workflow is a reusable one:
+A product can run the scan inside its own build, so a release waits for it. The workflow is a
+reusable one:
 
 ```yaml
 foss-scan:
@@ -136,7 +147,7 @@ foss-scan:
     actions: read   # find and download the store of earlier results
   uses: blessia-blessini/legattice/.github/workflows/scan.yml@v1   # a version tag, never a branch (requirements.md#versions)
   with:
-    repository: blessia-blessini/lattice
+    repository: ${{ github.repository }}   # the product itself
     ref: ${{ github.sha }}
     repository_config: ort.yml   # paths in the ledger repository
     ledger: ledger
@@ -151,16 +162,29 @@ private ([ledger.md](ledger.md#the-ledger-repository)). The paths `ledger` and `
 (by default `ledger` and `ort.yml`) are inside that repository. Without the two secrets both are read
 from Legattice's own checkout, at the paths given; Legattice holds no product's ledger any more.
 
-**The caller must grant `actions: read`.** A called workflow cannot have more permissions than its
+**The caller must grant `contents: read` and `actions: read`.** A called workflow cannot have more permissions than its
 caller; GitHub does not start it otherwise.
 
-The inputs are the ones of the manual run; `fresh: true` scans everything again without looking at
-earlier results. `results_artifact` (output) names the artifact with the
+| Input | Default | What |
+|---|---|---|
+| `repository` | (required) | the product's public repository, `owner/name` |
+| `ref` | (required) | the tag, branch or commit to scan |
+| `repository_config` | `ort.yml` | ORT's repository configuration (what the product does not ship), a path in the ledger repository; `''` for none |
+| `ledger` | `ledger` | the folder of decisions in the ledger repository; `''` for none |
+| `block_at` | `none` | `high`, `medium` or `low`: the scan fails while an undecided topic reaches that severity (the reports are still written) |
+| `package_managers` | `''` | empty: ORT finds them; or a list such as `Cargo,NPM` |
+| `shards` | `16` | the most scan jobs running at once, 1 to 18 |
+| `scan` | `true` | `false`: no ScanCode, only the package list and reports |
+| `fresh` | `false` | `true`: scan everything again, without the results of earlier runs |
+
+`results_artifact` (output) names the artifact with the
 results, among them `topics/topics.md` and `topics/notice-additions.json`; it belongs to the calling
 run. With `block_at`, the job fails while undecided topics reach that severity; decide them in the
-ledger and use **Re-run failed jobs** on the calling run.
+ledger and use **Re-run failed jobs** on the calling run. Re-running failed jobs reuses the scan
+plan and shards' results for 7 days (their retention in `scan.yml`); after that, start a fresh scan
+instead, which takes up the store saved before `block_at` failed.
 
-Differences from a run started here:
+Differences from a manual run started in Legattice's own repository (**Actions → Scan (ORT)**):
 
 - **Legattice's code comes from the commit the called tag (`v1`) names when the run starts**, the
   same commit in every job and in a re-run. (Run here, it is the commit the run was started on.) **The ledger comes from its repository's default branch**, checked out
@@ -170,7 +194,19 @@ Differences from a run started here:
   scanning spread over them). Each later call takes up the store of the one before, also across
   release tags.
 
-## Code
+## 6. Scanner versions and pinning
+
+- **ORT `97.2.0`** — run directly from the container image `ghcr.io/oss-review-toolkit/ort`, pinned
+  by its immutable `@sha256:…` digest in `.github/workflows/scan.yml` (Legattice invokes the ORT
+  container image via `docker run`, not `ort-ci-github-action`).
+- **ScanCode Toolkit `32.5.0`** — bundled inside that ORT container image.
+- **Node.js `24`** — runs Legattice's own steps (`src/scan/`, built-in modules only, no npm
+  dependencies).
+- **Third-party GitHub Actions** (`actions/checkout`, `actions/setup-node`, `actions/upload-artifact`,
+  `actions/download-artifact`, `actions/cache`) — pinned by full commit SHA with a version comment
+  in `.github/workflows/` and the local actions.
+
+## 7. Code
 
 | File                      | What it does                                                                                                                                                   |
 | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -183,14 +219,15 @@ Differences from a run started here:
 
 Node 24, nothing installed besides it. Tests: `npm test` (or `node --test`).
 
-## Limits
+## 8. Limits
 
 - The product's own repository is one piece. A repository with a lot of copied-in C/C++ makes one
-  long shard; splitting it by folder is planned for later.
-- Each package manager is analyzed one after the other in the broker. ORT mixes up two projects of
-  the same name and version from two package managers (Lattice has a Cargo and an npm project both
-  called `lattice`), so they are not analyzed together.
+  long shard; splitting it by folder is a possible future improvement (BL-16), not yet built.
+- Each package manager is analyzed one after the other in the broker. ORT keys scopes by project
+  name and version without the package manager, so two projects sharing a name and version across
+  managers (such as Lattice's Cargo and npm `lattice` projects) collide if analyzed together;
+  Legattice therefore analyzes one package manager at a time.
 - GitHub runs at most 20 jobs at once for a public repository on the free plan. `shards` goes up
   to 18, which leaves room for the broker or merge job of a second run.
-- The scan reads the product's repository from its public URL; private products need credentials
-  first.
+- The scan reads the product's repository from its public URL; private products are not yet
+  supported (BL-9).

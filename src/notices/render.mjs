@@ -415,3 +415,32 @@ export function renderNotices({
     return out.join('\n') + '\n';
 }
 // renderNotices END *******************************************
+
+
+//**************************************************************
+// renderNoticesSummary
+//**************************************************************
+/**
+ * The notices command's section of the job summary (GITHUB_STEP_SUMMARY):
+ * the result, then every error and warning the run printed as an
+ * annotation, so they can be read on the run's page without opening the log.
+ * @param {{outcome?: string|null, failed?: string|null, notes?: {level: string, title: string, message: string}[]}} run
+ * @returns {string} Markdown
+ */
+export function renderNoticesSummary({ outcome = null, failed = null, notes = [] }) {
+    const item = (n) => `- **${escapeInline(n.title)}:** ${escapeInline(n.message)}`;
+    const errors = notes.filter((n) => n.level === 'error');
+    const warnings = notes.filter((n) => n.level !== 'error');
+    const lines = ['## Legattice third-party notices', ''];
+    lines.push(failed ? `**Failed:** ${escapeInline(failed)}` : `**Result:** ${escapeInline(outcome ?? 'done')}`, '');
+    if (errors.length) lines.push(`### Errors (${errors.length})`, '', ...errors.map(item), '');
+    if (warnings.length) {
+        lines.push(`### Warnings (${warnings.length})`, '',
+            'The run does not fail on these. Details: notices.json (docs/notices.md, section 3).', '',
+            ...warnings.map(item), '');
+    } else {
+        lines.push('No warnings.', '');
+    }
+    return lines.join('\n');
+}
+// renderNoticesSummary END ************************************

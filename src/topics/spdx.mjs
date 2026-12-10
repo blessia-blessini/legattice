@@ -111,7 +111,10 @@ export function parseStrict(source) {
         at += 1;
         if (isOp(tokens[at], 'WITH')) {
             const exception = tokens[at + 1];
-            if (exception === undefined || exception === '(' || exception === ')') throw new Error('WITH without exception');
+            if (exception === undefined || exception === '(' || exception === ')'
+                || isOp(exception, 'AND') || isOp(exception, 'OR') || isOp(exception, 'WITH')) {
+                throw new Error('WITH without exception'); // BL-10: "MIT WITH OR" is no expression
+            }
             at += 2;
             return { type: 'leaf', id: `${token} WITH ${exception}` };
         }

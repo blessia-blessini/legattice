@@ -1,0 +1,28 @@
+{
+  "components": [
+    {
+      "name": "OSS Review Toolkit (ORT)",
+      "version": "97.2.0",
+      "license": "Apache-2.0",
+      "copyrights": ["Copyright (C) The ORT Project Authors (see <https://github.com/oss-review-toolkit/ort/blob/main/NOTICE>)"],
+      "linkage": "separate-program",
+      "repository": "https://github.com/oss-review-toolkit/ort"
+    },
+    {
+      "name": "ScanCode Toolkit",
+      "version": "32.5.0",
+      "license": "Apache-2.0 AND CC-BY-4.0",
+      "copyrights": ["Copyright (c) nexB Inc. and others. All rights reserved."],
+      "linkage": "separate-program",
+      "repository": "https://github.com/aboutcode-org/scancode-toolkit"
+    },
+    {
+      "name": "ScanCode LicenseDB: licence text LicenseRef-scancode-alliance-open-media-patent-1.0 (licenses/)",
+      "version": "32.5.0",
+      "license": "CC-BY-4.0",
+      "copyrights": ["Copyright (c) nexB Inc. and others. ScanCode LicenseDB, licensed under CC-BY-4.0."],
+      "linkage": "linked",
+      "repository": "https://scancode-licensedb.aboutcode.org/alliance-open-media-patent-1.0.html"
+    }
+  ]
+}

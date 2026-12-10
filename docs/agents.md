@@ -34,7 +34,7 @@ and the notices action `blessia-blessini/legattice@v1` (a version tag, never a b
 7. **No private data in public places.** The ledger repository may be private: do not name it in a
    public product, and never copy a decision's `rationale` or `decidedBy` into one (LGT-REQ-04).
 8. **Every call has a time limit.** A workflow step that runs the notices action sets
-   `timeout-minutes`; a script that runs the command line passes a time limit to its process call
+   `timeout-minutes: 350` (the job maximum less a margin; never a short limit, see README section 1); a script that runs the command line passes a time limit to its process call
    (for example `timeout` of Node's `spawnSync`). The jobs of `scan.yml` set their own limits.
 9. **Cheat sheets for people** (LGT-REQ-10). When a person must act, give the terminal, the folder and
    the exact command with real values.

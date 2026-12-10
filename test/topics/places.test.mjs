@@ -106,6 +106,7 @@ describe('licenceClass', () => {
         'LGPL-2.1-or-later': 'weak-copyleft',
         'MPL-2.0': 'weak-copyleft',
         'CC-BY-SA-4.0': 'weak-copyleft',
+        'GFDL-1.3-or-later': 'weak-copyleft',
         'EPL-1.0': 'weak-copyleft',
         MIT: 'permissive',
         'OFL-1.1': 'permissive',

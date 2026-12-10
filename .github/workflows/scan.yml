@@ -143,8 +143,11 @@ env:
   # v1 named when the run started; run here, the commit of this run. Never
   # a branch, so every job of one run uses the same code (LGT-REQ-16).
   # ORT 97.2.0, image "run" (all tools, ScanCode included). Update both together.
+  # The store (step 137) is reused while ORT_VERSION and the ScanCode options stay
+  # the same; a new digest of the same version (a rebuilt image) keeps it on purpose.
+  # A new ORT version starts a new store.
   ORT_IMAGE: ghcr.io/oss-review-toolkit/ort@sha256:4095b20baea5f51e60d38d841ca3e60faae828aff5f74ae3ce213aa223948230
-  ORT_VERSION: '97.2.0'
+  ORT_VERSION: '97.2.0'   # with ORT_IMAGE: also check the ScanCode version bundled in the image, in foss/extra-components.json
   NODE_VERSION: '24'
   # The container runs as user "ort" (uid 1000), the runner as uid 1001:
   # every folder the container writes to is made writable for it first.
@@ -165,7 +168,7 @@ jobs:
       store_name: ${{ steps.store-find.outputs.name }}
     steps:
     - name: 100. Check out the product
-      uses: actions/checkout@v6
+      uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
       with:
         repository: ${{ inputs.repository }}
         ref: ${{ inputs.ref }}
@@ -173,7 +176,7 @@ jobs:
         persist-credentials: false
 
     - name: 101. Check out Legattice
-      uses: actions/checkout@v6
+      uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
       with:
         repository: ${{ job.workflow_repository }}
         ref: ${{ job.workflow_sha }}
@@ -181,7 +184,7 @@ jobs:
         persist-credentials: false
 
     - name: 102. Set up Node
-      uses: actions/setup-node@v6
+      uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
       with:
         node-version: ${{ env.NODE_VERSION }}
 
@@ -207,13 +210,16 @@ jobs:
         mkdir -p out
         node legattice/src/scan/cli.mjs config --out out/config.yml
         repo_config_arg=""
+        mkdir -p repo-config
         if [ -n "$REPOSITORY_CONFIG" ]; then
-          cp "$LEDGER_ROOT/$REPOSITORY_CONFIG" out/repository-config.yml
-          repo_config_arg="--repository-configuration-file /work/out/repository-config.yml"
-          cat out/repository-config.yml
+          # Outside out/, which is uploaded, and not printed: the ledger repository may be
+          # private. ORT still copies the whole ort.yml (repository.config) into its results, which are uploaded.
+          cp "$LEDGER_ROOT/$REPOSITORY_CONFIG" repo-config/repository-config.yml
+          repo_config_arg="--repository-configuration-file /work/repo-config/repository-config.yml"
+          echo "Repository configuration: $REPOSITORY_CONFIG from the ledger repository"
         fi
         echo "REPO_CONFIG_ARG=$repo_config_arg" >> "$GITHUB_ENV"
-        chmod -R a+rwX product out
+        chmod -R a+rwX product out repo-config
         docker pull --quiet "$ORT_IMAGE"
 
     # ORT's own search for definition files (Cargo.toml, package.json,
@@ -272,7 +278,7 @@ jobs:
     - name: 136. Download the earlier scan results
       if: inputs.scan && steps.store-find.outputs.run_id != ''
       continue-on-error: true
-      uses: actions/download-artifact@v8
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       with:
         name: ${{ steps.store-find.outputs.name }}
         run-id: ${{ steps.store-find.outputs.run_id }}
@@ -303,12 +309,13 @@ jobs:
           --timings store-in/timings/timings.json --max-shards "$SHARDS" --out out/plan.json
 
     - name: 150. Hand the plan to the shards
-      uses: actions/upload-artifact@v7
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: plan
         path: out/
         retention-days: 7
         if-no-files-found: error
+        overwrite: true   # a re-run of this run replaces its own plan
 
   ################################################################
   # SHARDS
@@ -325,7 +332,7 @@ jobs:
     name: shard ${{ matrix.shard }}
     steps:
     - name: 100. Check out Legattice
-      uses: actions/checkout@v6
+      uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
       with:
         repository: ${{ job.workflow_repository }}
         ref: ${{ job.workflow_sha }}
@@ -333,12 +340,12 @@ jobs:
         persist-credentials: false
 
     - name: 101. Set up Node
-      uses: actions/setup-node@v6
+      uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
       with:
         node-version: ${{ env.NODE_VERSION }}
 
     - name: 110. Get the plan
-      uses: actions/download-artifact@v8
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       with:
         name: plan
         path: out
@@ -349,7 +356,7 @@ jobs:
     - name: 115. Get the earlier scan results
       if: needs.broker.outputs.store_run_id != ''
       continue-on-error: true
-      uses: actions/download-artifact@v8
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       with:
         name: ${{ needs.broker.outputs.store_name }}
         run-id: ${{ needs.broker.outputs.store_run_id }}
@@ -399,11 +406,15 @@ jobs:
 
     - name: 150. Hand on the new results
       if: always()
-      uses: actions/upload-artifact@v7
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: shard-${{ matrix.shard }}
         path: new-results/
-        retention-days: 1
+        # As long as the plan (step 150 of the broker): re-running the failed jobs of a
+        # run (gh run rerun --failed, after deciding topics) needs both.
+        retention-days: 7
+        # A re-run of a failed shard replaces its own earlier upload.
+        overwrite: true
         include-hidden-files: true
         if-no-files-found: ignore
 
@@ -421,7 +432,7 @@ jobs:
       results_artifact: ort-${{ env.ORT_VERSION }}-results
     steps:
     - name: 100. Check out Legattice
-      uses: actions/checkout@v6
+      uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
       with:
         repository: ${{ job.workflow_repository }}
         ref: ${{ job.workflow_sha }}
@@ -429,7 +440,7 @@ jobs:
         persist-credentials: false
 
     - name: 101. Set up Node
-      uses: actions/setup-node@v6
+      uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
       with:
         node-version: ${{ env.NODE_VERSION }}
 
@@ -444,7 +455,7 @@ jobs:
         ssh-key: ${{ secrets.ledger_key || secrets.LEGATTICE_LEDGER_KEY }}
 
     - name: 110. Get the plan
-      uses: actions/download-artifact@v8
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       with:
         name: plan
         path: out
@@ -454,7 +465,7 @@ jobs:
     - name: 115. Get the earlier scan results
       if: inputs.scan && needs.broker.outputs.store_run_id != ''
       continue-on-error: true
-      uses: actions/download-artifact@v8
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       with:
         name: ${{ needs.broker.outputs.store_name }}
         run-id: ${{ needs.broker.outputs.store_run_id }}
@@ -465,7 +476,7 @@ jobs:
     - name: 116. Add the shards' results
       if: inputs.scan
       continue-on-error: true
-      uses: actions/download-artifact@v8
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       with:
         pattern: shard-*
         path: cache
@@ -524,7 +535,7 @@ jobs:
     # overwrite: a re-run of this run replaces its own store.
     - name: 137. Keep the scan results for the next run
       if: inputs.scan
-      uses: actions/upload-artifact@v7
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: ${{ needs.broker.outputs.store_name }}
         path: |
@@ -586,8 +597,10 @@ jobs:
 
     - name: 150. Upload the results
       if: success() || failure()
-      uses: actions/upload-artifact@v7
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: ort-${{ env.ORT_VERSION }}-results
         path: out/
+        # A re-run of this run (gh run rerun --failed after block_at) replaces its own results.
+        overwrite: true
         if-no-files-found: warn

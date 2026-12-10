@@ -196,7 +196,8 @@ describe('attachAdditions', () => {
     it('reports an addition for a version that is not shipped as unused, not as a problem', () => {
         const { problems, unused } = attachAdditions([entry('1.1.0')], data(addition()), POLICY, STANDARD, files({}));
         assert.deepEqual(problems, []);
-        assert.match(unused.join('\n'), /unused notice addition LT-0123456789 \(cargo:demo@1\.0\.0\).*scan the new version/);
+        assert.equal(unused.length, 1);
+        assert.match(unused[0], /^unused notice addition LT-0123456789 \(cargo:demo@1\.0\.0\): that version is no longer shipped, so this addition is left out of the notices; scan the new version with Legattice and update the product's notice-additions\.json$/);
     });
 
     it('does nothing without a file', () => {

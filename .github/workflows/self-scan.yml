@@ -69,3 +69,8 @@ jobs:
       ref: ${{ github.sha }}
       # Legattice is small: a few scan jobs are enough.
       shards: '4'
+
+      # A release tag with an undecided low-severity topic fails here, as a
+      # product's build would.
+      # consider changing if standards are lower (fail only on severe license issues)
+      block_at: low

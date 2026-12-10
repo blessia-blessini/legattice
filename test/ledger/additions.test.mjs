@@ -89,9 +89,12 @@ describe('topicFiles', () => {
 });
 
 describe('noticeAdditions', () => {
+    const SHA1_A = 'a'.repeat(40);
+    const SHA1_B = 'b'.repeat(40);
     const items = [
-        scanned('Crate::demo:1.0.0', [['ISC', 'src/x86inc.asm']], [['Copyright (c) x264 project', 'src/x86inc.asm'], ['Copyright Demo', 'src/lib.rs']]),
-        scanned('NPM:@scope:pkg:2.0.0', [['Apache-2.0', 'dist/a.js']]),
+        scanned('Crate::demo:1.0.0', [['ISC', 'src/x86inc.asm']], [['Copyright (c) x264 project', 'src/x86inc.asm'], ['Copyright Demo', 'src/lib.rs']],
+            { 'src/x86inc.asm': SHA1_A }),
+        scanned('NPM:@scope:pkg:2.0.0', [['Apache-2.0', 'dist/a.js']], [], { 'dist/a.js': SHA1_B }),
     ];
     const topics = [
         topic('Apache-2.0', 'MIT', {}, { id: 'LT-0000000002', package: 'NPM:@scope:pkg:2.0.0' }),
@@ -113,6 +116,16 @@ describe('noticeAdditions', () => {
         assert.deepEqual(demo.decision, { outcome: 'accept-as', licence: 'ISC', date: '2026-10-28' });
         assert.doesNotMatch(JSON.stringify(out), /A\. Reviewer|"R"/);
         assert.deepEqual(scoped.package, { id: 'NPM:@scope:pkg:2.0.0', ecosystem: 'npm', name: '@scope/pkg', version: '2.0.0' });
+    });
+
+    it('leaves out a decision with a file the scan recorded no SHA-1 for, and reports it', () => {
+        const noSha1 = [items[0], scanned('NPM:@scope:pkg:2.0.0', [['Apache-2.0', 'dist/a.js']])];
+        const unverifiable = [];
+        const out = noticeAdditions(noSha1, topics, {}, unverifiable);
+        assert.deepEqual(out.additions.map((a) => a.topic), ['LT-0000000001']);
+        assert.deepEqual(unverifiable, [{ topic: 'LT-0000000002', package: 'NPM:@scope:pkg:2.0.0', files: ['dist/a.js'] }]);
+        // Nothing the notices command would refuse is written.
+        assert.ok(out.additions.every((a) => a.files.every((f) => /^[0-9a-f]{40}$/.test(f.sha1))));
     });
 
     it('skips a topic whose package the scan did not list', () => {

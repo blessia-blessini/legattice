@@ -215,6 +215,8 @@ export async function findStore({ api, repository, product }) {
 /**
  * The content of store.json: what a later scan must agree with to reuse
  * the results (ORT version, ScanCode options), and where they came from.
+ * `ortImage` is recorded for the record only: a rebuilt image of the same
+ * ORT version scans alike, so it does not make the store unusable.
  */
 export function storeDescription({ ortVersion, scancodeOptions, ortImage = null, repository = null, ref = null, run = null, at }) {
     return {

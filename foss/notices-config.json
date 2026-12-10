@@ -1,0 +1,13 @@
+{
+  "format": 1,
+  "product": { "name": "Legattice", "licence": "AGPL-3.0-or-later" },
+  "intro": [
+    "Legattice is licensed under AGPL-3.0-or-later.",
+    "Legattice ships no third-party code: it has no npm or Rust dependencies. Its scan workflow runs two of the components listed below, ORT and ScanCode, from the ORT container image pinned in .github/workflows/scan.yml; they are not part of Legattice and are listed to credit them. The third, a licence text from ScanCode LicenseDB, is shipped: Legattice keeps it in licenses/ and copies it into the notices of products that use that licence."
+  ],
+  "notes": [
+    "Use: \"separate-program\" means a program Legattice runs, not a part of it; \"linked\" means a file that is part of Legattice."
+  ],
+  "npm": { "lockfile": "package-lock.json", "manifest": "package.json" },
+  "extraComponents": "foss/extra-components.json"
+}

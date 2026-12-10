@@ -117,6 +117,48 @@ export function validateConfig(config) {
 
 
 //**************************************************************
+// validateExtraComponents
+//**************************************************************
+/** The linkages a component no lock file lists may have (docs/notices.md, 2.2). */
+export const EXTRA_LINKAGES = Object.freeze(['linked', 'build-time', 'shared-library', 'separate-program']);
+
+/**
+ * Checks the file `extraComponents` names (docs/notices.md, 2.2): what a
+ * lock file cannot tell must at least be complete, or the notices would
+ * show "undefined" where a name, version or linkage belongs.
+ * @param {unknown} extra parsed JSON
+ * @param {string[]} labels the product's platform labels
+ * @returns {object[]} its components
+ * @throws {Error} naming the first malformed entry and field
+ */
+export function validateExtraComponents(extra, labels) {
+    const fail = (what) => { throw new Error(`extraComponents: ${what}`); };
+    if (!extra || typeof extra !== 'object' || !Array.isArray(extra.components)) fail('needs "components": [ ... ]');
+    extra.components.forEach((c, i) => {
+        const at = `components[${i}]${isText(c?.name) ? ` (${c.name})` : ''}`;
+        if (!c || typeof c !== 'object') fail(`${at} is not an object`);
+        for (const key of ['name', 'version', 'license']) if (!isText(c[key])) fail(`${at}: "${key}" is required`);
+        if (!EXTRA_LINKAGES.includes(c.linkage)) fail(`${at}: "linkage" must be one of ${EXTRA_LINKAGES.join(', ')}`);
+        if (c.copyrights !== undefined && !(Array.isArray(c.copyrights) && c.copyrights.every(isText))) {
+            fail(`${at}: "copyrights" must be a list of lines`);
+        }
+        for (const key of ['repository', 'sourceArchive']) {
+            if (c[key] !== undefined && c[key] !== null && !isText(c[key])) fail(`${at}: "${key}" must be text`);
+        }
+        if (c.platforms !== undefined && c.platforms !== 'all') {
+            if (!Array.isArray(c.platforms) || !c.platforms.length || !c.platforms.every(isText)) {
+                fail(`${at}: "platforms" must be "all" or a list of platform labels`);
+            }
+            const unknown = c.platforms.filter((l) => !labels.includes(l));
+            if (unknown.length) fail(`${at}: unknown platform label(s) ${unknown.join(', ')}; the product's are ${labels.join(', ')}`);
+        }
+    });
+    return extra.components;
+}
+// validateExtraComponents END *********************************
+
+
+//**************************************************************
 // loadStandardTexts
 //**************************************************************
 /**
@@ -239,7 +281,7 @@ export async function collect({ root, config, additionsFile, today, cargoMetadat
     }
     if (config.extraComponents) {
         const extra = JSON.parse(fs.readFileSync(at(config.extraComponents), 'utf8'));
-        for (const x of extra.components ?? []) {
+        for (const x of validateExtraComponents(extra, labels)) {
             const component = { ecosystem: 'other', licenseFile: null, authors: [], homepage: null, dir: null, sourceArchive: null, ...x };
             const on = x.platforms === 'all' || x.platforms === undefined ? labels : labels.filter((l) => x.platforms.includes(l));
             for (const label of on) mergeComponent(merged, component, label);

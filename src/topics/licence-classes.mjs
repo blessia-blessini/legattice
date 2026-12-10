@@ -50,7 +50,8 @@ const RULES = [
     ['patent', /^LICENSEREF-.*PATENT/],
     ['restricted', /^(CC-BY(-SA)?-NC|CC-BY(-NC)?-ND|BUSL-|SSPL-|ELASTIC-|POLYFORM-|LICENSEREF-SCANCODE-(PROPRIETARY|COMMERCIAL))/],
     ['strong-copyleft', /^(AGPL-|GPL-|OSL-|RPL-|EUPL-|CPAL-|SLEEPYCAT|QPL-)/],
-    ['weak-copyleft', /^(LGPL-|MPL-|EPL-|CDDL-|CPL-|MS-RL|CECILL|APSL-|IPL-|NPL-|SPL-|ERLPL-|CC-BY-SA-)/],
+    // GFDL: share-alike for documentation, like CC-BY-SA (BL-10).
+    ['weak-copyleft', /^(LGPL-|MPL-|EPL-|CDDL-|CPL-|MS-RL|CECILL|APSL-|IPL-|NPL-|SPL-|ERLPL-|CC-BY-SA-|GFDL-)/],
 ];
 
 

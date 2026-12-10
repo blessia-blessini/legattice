@@ -100,7 +100,7 @@
 //                                        fill-drafts into L, in place. L
 //                                        by default: the one folder next
 //                                        to this Legattice clone holding
-//                                        ledger/ and ort.yml. The scan's
+//                                        a ledger/ folder. The scan's
 //                                        job summary prints this command
 //                                        with the values filled in.
 //   fill-drafts --drafts D --ledger L --out-dir O
@@ -160,6 +160,7 @@ import { noticeAdditions } from '../ledger/additions.mjs';
 import { draftsNextSteps, isRunId, renderCheatSheet } from '../ledger/cheatsheet.mjs';
 import { renderTopics } from '../ledger/report.mjs';
 import { collect, CONFIG_FILE, renderOutputs, validateConfig } from '../notices/notices.mjs';
+import { renderNoticesSummary } from '../notices/render.mjs';
 import { SEVERITIES } from '../topics/licence-classes.mjs';
 import { FORMAT, openTopics } from '../topics/topics.mjs';
 
@@ -226,7 +227,7 @@ function readTimings(file, log) {
     try {
         return readJson(file);
     } catch (e) {
-        log(`::warning::${file} is not readable (${e.message}); planning without earlier timings`);
+        log(annotation('warning', 'Timings', `${file} is not readable (${e.message}); planning without earlier timings`));
         return null;
     }
 }
@@ -517,8 +518,13 @@ function commandTopics(values, { env, log, today }) {
     writeJson(path.join(outDir, 'topics.json'), report);
     writeText(path.join(outDir, 'topics.md'), renderTopics(report) + '\n');
     if (values.ledger !== undefined) {
-        const additions = noticeAdditions(items, report.topics, additionsSource(values, env, day));
+        const unverifiable = [];
+        const additions = noticeAdditions(items, report.topics, additionsSource(values, env, day), unverifiable);
         writeJson(path.join(outDir, 'notice-additions.json'), additions);
+        for (const u of unverifiable) {
+            log(annotation('warning', 'Notice addition', `decision ${u.topic} (${u.package}) is not in notice-additions.json:`
+                + ` the scan recorded no SHA-1 for ${u.files.join(', ')}, so the product could not check it`));
+        }
         const packages = new Set(additions.additions.map((a) => a.package.id)).size;
         log(`notice additions: ${additions.additions.length} decision(s) add licences to ${packages} package(s)`);
     }
@@ -697,16 +703,16 @@ function ghDownload({ run, repository, dir }) {
 //**************************************************************
 /**
  * The ledger folder when none is given: the folders next to the
- * Legattice clone (`legatticeDir`) that hold ledger/ and ort.yml -- a
- * product's ledger repository. Exactly one must be found.
+ * Legattice clone (`legatticeDir`) that hold a ledger/ folder -- a
+ * product's ledger repository. Its ort.yml is optional: a product that
+ * excludes nothing from the scan has none. Exactly one must be found.
  */
 function findLedger(legatticeDir) {
     const workspace = path.dirname(legatticeDir);
     const found = fs.readdirSync(workspace, { withFileTypes: true })
         .filter((e) => e.isDirectory() && path.join(workspace, e.name) !== legatticeDir)
         .map((e) => path.join(workspace, e.name))
-        .filter((dir) => fs.statSync(path.join(dir, 'ort.yml'), { throwIfNoEntry: false })?.isFile()
-            && fs.statSync(path.join(dir, 'ledger'), { throwIfNoEntry: false })?.isDirectory());
+        .filter((dir) => fs.statSync(path.join(dir, 'ledger'), { throwIfNoEntry: false })?.isDirectory());
     if (found.length !== 1) {
         throw new UsageError(`${found.length ? `${found.length} ledger repositories` : 'no ledger repository'} next to`
             + ` ${legatticeDir}${found.length ? ` (${found.map((d) => path.basename(d)).join(', ')})` : ''}: give --ledger <folder>`);
@@ -766,7 +772,35 @@ async function commandDrafts(values, { log, download, legatticeDir }) {
  * other file content); warns about additions for versions no longer
  * shipped and copyleft components without a known source location.
  */
-async function commandNotices(values, { log, today, cargoMetadata }) {
+async function commandNotices(values, { env, log, today, cargoMetadata }) {
+    // Every annotation is also kept for the job summary: an annotation alone is easy to miss.
+    const notes = [];
+    const say = (level, title, message) => {
+        notes.push({ level, title, message });
+        log(annotation(level, title, message));
+    };
+    let outcome = null;
+    let failed = null;
+    try {
+        outcome = await makeNotices(values, { log, say, today, cargoMetadata });
+    } catch (e) {
+        failed = e instanceof UsageError || e instanceof BlockedError ? e.message : String(e?.message ?? e);
+        throw e;
+    } finally {
+        appendGitHub(env, 'GITHUB_STEP_SUMMARY', renderNoticesSummary({ outcome, failed, notes }) + '\n');
+    }
+}
+// commandNotices END ******************************************
+
+
+//**************************************************************
+// makeNotices
+//**************************************************************
+/**
+ * The work of commandNotices. Reports through `say` (an annotation that, by LGT-REQ-17,
+ * also reaches the job summary) and returns the result line.
+ */
+async function makeNotices(values, { log, say, today, cargoMetadata }) {
     requireOptions(values, ['product']);
     const root = path.resolve(values.product);
     const configFile = path.resolve(root, values.config ?? CONFIG_FILE);
@@ -779,13 +813,25 @@ async function commandNotices(values, { log, today, cargoMetadata }) {
     }
     const additionsFile = values.additions ? path.resolve(values.additions) : config.additions ? path.resolve(root, config.additions) : null;
     if (values.additions && !fs.existsSync(additionsFile)) throw new UsageError(`${additionsFile} not found`);
+    // Before a product's first scan the settings may name a file that does not exist yet;
+    // later the same silence would hide a deleted file or a typo, so it is said each time.
+    if (!values.additions && additionsFile && !fs.existsSync(additionsFile)) {
+        say('warning', 'Notices', `the settings name "additions": ${config.additions}, which does not exist:`
+            + ' the notices carry no decided additions (expected only before the first scan)');
+    }
     // The introduction names the file where the product keeps the additions, never the
     // path of a scan's download: the notices must not change with where the file came from.
     const additionsName = additionsFile && fs.existsSync(additionsFile) ? config.additions ?? 'notice-additions.json' : null;
     const inventory = await collect({ root, config, additionsFile, today: values.today ?? today, cargoMetadata });
-    for (const line of [...inventory.warnings, ...inventory.additions.unused]) log(`::warning::${line}`);
+    for (const line of [...inventory.warnings, ...inventory.additions.unused]) say('warning', 'Notices', line);
+    // Recorded in notices.json (evaluation.pass); said here too, so it is not seen only by a gate that reads it.
+    const failing = inventory.entries.filter((e) => !e.evaluation.pass);
+    if (failing.length) {
+        say('warning', 'Policy', `${failing.length} component(s) do not pass the policy (notices.json,`
+            + ` evaluation.problems): ${failing.map((e) => `${e.component.name} ${e.component.version}`).join(', ')}`);
+    }
     if (inventory.additions.problems.length) {
-        for (const line of inventory.additions.problems) log(`::error::${line}`);
+        for (const line of inventory.additions.problems) say('error', 'Notice addition', line);
         throw new BlockedError(`${inventory.additions.problems.length} notice addition(s) do not match the installed packages: scan this tree with Legattice again and take its notice-additions.json`);
     }
     const outputs = renderOutputs(config, inventory, { root, additionsName });
@@ -795,8 +841,9 @@ async function commandNotices(values, { log, today, cargoMetadata }) {
             return !fs.existsSync(file) || fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n') !== text;
         }).map(([rel]) => rel);
         if (stale.length) throw new BlockedError(`out of date: ${stale.join(', ')} -- run the notices command without --check and commit them`);
-        log(`notices: ${outputs.map(([rel]) => rel).join(' and ')} are up to date (${inventory.entries.length} components)`);
-        return;
+        const upToDate = `${outputs.map(([rel]) => rel).join(' and ')} are up to date (${inventory.entries.length} components)`;
+        log(`notices: ${upToDate}`);
+        return upToDate;
     }
     const outDir = path.resolve(values['out-dir'] ?? root);
     for (const [rel, text] of outputs) {
@@ -805,8 +852,9 @@ async function commandNotices(values, { log, today, cargoMetadata }) {
         fs.writeFileSync(file, text);
         log(`notices: wrote ${file} (${Buffer.byteLength(text)} bytes)`);
     }
+    return `wrote ${outputs.map(([rel]) => rel).join(' and ')} (${inventory.entries.length} components)`;
 }
-// commandNotices END ******************************************
+// makeNotices END *********************************************
 
 
 const OPTIONS = {
@@ -889,7 +937,7 @@ export async function main(argv, {
         case 'store-meta': return commandStoreMeta(values, { env, now });
         case 'fill-drafts': return commandFillDrafts(values, log);
         case 'drafts': return commandDrafts(values, { log, download, legatticeDir });
-        case 'notices': return commandNotices(values, { log, today, cargoMetadata });
+        case 'notices': return commandNotices(values, { env, log, today, cargoMetadata });
         default: throw new UsageError(`unknown command: ${command ?? '(none)'} -- see the head of ${path.basename(fileURLToPath(import.meta.url))}`);
     }
 }
@@ -898,7 +946,7 @@ export async function main(argv, {
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
     main(process.argv.slice(2)).catch((e) => {
-        console.error(`::error::${e instanceof UsageError || e instanceof BlockedError ? e.message : e.stack}`);
+        console.error(annotation('error', 'Legattice', e instanceof UsageError || e instanceof BlockedError ? e.message : e.stack));
         process.exitCode = 1;
     });
 }

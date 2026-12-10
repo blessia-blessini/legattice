@@ -261,6 +261,38 @@ describe('scan workflow steps', () => {
         assert.deepEqual([statusCounts.open, statusCounts.drafting, statusCounts.closed], [5, 5, 0]);
     });
 
+    it('topics: a decided finding in a file ORT recorded no SHA-1 for is left out of the additions, with a warning', async () => {
+        // An MIT crate with ISC code in src/x86.asm; the scan's file list has no SHA-1 for it.
+        const id = 'Crate::asm:1';
+        const provenance = repositoryProvenance('https://example.org/asm.git', 'v1');
+        write(at('nosha', 'managers.txt'), 'Cargo\n');
+        write(at('nosha', 'scanner', 'Cargo', 'scan-result.json'), {
+            repository: { vcs_processed: { type: 'Git', url: REPO, revision: REVISION, path: '' }, config: {} },
+            analyzer: { result: { projects: [], packages: [pkg(id, { url: null, declared_licenses_processed: { spdx_expression: 'MIT' } })] } },
+            scanner: {
+                provenances: [{ id, package_provenance: provenance }],
+                scan_results: [{ provenance, summary: { licenses: [
+                    { license: 'ISC', location: { path: 'src/x86.asm', start_line: 11, end_line: 21 } },
+                ] } }],
+                files: [{ provenance, files: [{ path: 'src/x86.asm' }] }],
+            },
+        });
+        const argv = (out, more = []) => ['topics', '--scanner-dir', at('nosha', 'scanner'), '--managers', at('nosha', 'managers.txt'),
+            '--out-dir', at('nosha', out), '--today', '2026-10-28', ...more];
+        await main(argv('first'), quiet);
+        const [draft] = fs.readdirSync(at('nosha', 'first', 'drafts'));
+        const entry = read(at('nosha', 'first', 'drafts', draft));
+        entry.decision = { ...entry.decision, outcome: 'comply', rationale: 'Keep the ISC notice.', decidedBy: 'A. Reviewer', date: '2026-10-27' };
+        write(at('nosha', 'ledger', draft), entry);
+
+        const logged = [];
+        await main(argv('second', ['--ledger', at('nosha', 'ledger')]), { ...quiet, log: (l) => logged.push(l) });
+        assert.equal(read(at('nosha', 'second', 'topics.json')).statusCounts.closed, 1);
+        assert.deepEqual(read(at('nosha', 'second', 'notice-additions.json')).additions, []);
+        assert.ok(logged.some((l) => /^::warning title=Notice addition::decision \S+ \(Crate::asm:1\) is not in notice-additions\.json: the scan recorded no SHA-1 for src\/x86\.asm/.test(l)),
+            logged.join('\n'));
+    });
+
     it('topics: refuses a ledger with a bad file, naming the file and the problem', async () => {
         write(at('bad-ledger', 'LT-0000000000.json'), '{ "format": 1,');
         await assert.rejects(
@@ -354,7 +386,8 @@ describe('scan workflow steps', () => {
         fs.mkdirSync(at(name, 'legattice'), { recursive: true });
         for (const ledger of ledgers) {
             fs.cpSync(at('private-ledger'), at(name, ledger, 'ledger'), { recursive: true });
-            write(at(name, ledger, 'ort.yml'), 'excludes: {}\n');
+            // "<name>-no-ort": no ort.yml, as for a product that excludes nothing.
+            if (!ledger.endsWith('-no-ort')) write(at(name, ledger, 'ort.yml'), 'excludes: {}\n');
         }
         fs.mkdirSync(at(name, 'some-other-repo'), { recursive: true });
         return at(name, 'legattice');
@@ -383,6 +416,14 @@ describe('scan workflow steps', () => {
         assert.ok(lines.includes(`  cd '${path.resolve(ledger)}' && git add .`
             + ' && git commit -m "Ledger: decide the topics of run 4242" && git push'), lines.join('\n'));
         assert.ok(lines.includes('  gh run rerun 4242 --failed -R owner/product'));
+    });
+
+    it('drafts: finds a ledger repository that has no ort.yml (a product that excludes nothing)', async () => {
+        const legatticeDir = workspace('ws-4', ['product-ledger-no-ort']);
+        await main(['drafts', '--run', '4242', '--repository', 'owner/product'],
+            { ...quiet, download: fakeDownload([]), legatticeDir });
+        assert.equal(fs.readdirSync(at('ws-4', 'product-ledger-no-ort', 'ledger')).length,
+            2 + fs.readdirSync(at('topics-6', 'drafts')).length);
     });
 
     it('drafts: with --ledger naming a folder of another name, the commit line goes into that folder; a second run finds nothing new', async () => {

@@ -57,7 +57,7 @@ describe('isExpression', () => {
         for (const good of ['MIT', 'Apache-2.0 WITH LLVM-exception', '(MIT OR Apache-2.0) AND NCSA', 'LicenseRef-x']) {
             assert.equal(isExpression(good), true, good);
         }
-        for (const bad of ['MIT OR', '(MIT', 'GPL-2.0 WITH', 'MIT licence', '', '   ', null, undefined]) {
+        for (const bad of ['MIT OR', '(MIT', 'GPL-2.0 WITH', 'MIT WITH OR', 'MIT WITH AND ISC', 'MIT licence', '', '   ', null, undefined]) {
             assert.equal(isExpression(bad), false, String(bad));
         }
     });

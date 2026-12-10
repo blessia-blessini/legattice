@@ -117,3 +117,15 @@ describe('action.yml at the repository root', () => {
         assert.ok(!fs.existsSync(path.join(ROOT, 'action.yaml')));
     });
 });
+
+describe('Legattice\'s own notices (BL-14)', () => {
+    it('name the ORT version the scan runs, so the two cannot drift apart', () => {
+        const ortVersion = read('.github', 'workflows', 'scan.yml').match(/\n {2}ORT_VERSION: '([^']+)'/)[1];
+        const extra = JSON.parse(read('foss', 'extra-components.json'));
+        assert.equal(extra.components.find((c) => /\(ORT\)/.test(c.name)).version, ortVersion);
+    });
+
+    it('are checked in CI', () => {
+        assert.ok(steps(read('.github', 'workflows', 'test.yml')).some((s) => s.includes('notices --product . --check')));
+    });
+});

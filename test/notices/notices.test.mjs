@@ -47,7 +47,8 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
 import { BlockedError, main, UsageError } from '../../src/scan/cli.mjs';
-import { introParagraphs, licenceTypes, productIsGplFamily, validateConfig } from '../../src/notices/notices.mjs';
+import { renderNoticesSummary } from '../../src/notices/render.mjs';
+import { introParagraphs, licenceTypes, productIsGplFamily, validateConfig, validateExtraComponents } from '../../src/notices/notices.mjs';
 
 const CRATES_IO = 'registry+https://github.com/rust-lang/crates.io-index';
 const EXHIBIT_A = [
@@ -103,9 +104,13 @@ describe('notices command (serialport 4.8.1, MPL-2.0)', () => {
     let registry;
     let logs;
     const log = (line) => logs.push(line);
+    // A summary file of the test's own: never the GITHUB_STEP_SUMMARY of the CI job running the tests.
     const run = (...args) => main(['notices', '--product', product, ...args], {
+        env: { GITHUB_STEP_SUMMARY: path.join(base, 'summary.md') },
         log, today: '2026-12-07', cargoMetadata: async () => metadataFor(registry),
     });
+    const summary = () => fs.readFileSync(path.join(base, 'summary.md'), 'utf8');
+    const lastSummary = () => summary().split('## Legattice third-party notices').at(-1);
     const read = (rel) => fs.readFileSync(path.join(product, rel), 'utf8');
     const writeConfig = (config) => {
         fs.mkdirSync(path.join(product, 'foss'), { recursive: true });
@@ -169,6 +174,12 @@ describe('notices command (serialport 4.8.1, MPL-2.0)', () => {
         assert.match(logs.at(-1), /are up to date \(2 components\)/);
         fs.appendFileSync(path.join(product, 'THIRD-PARTY-NOTICES.md'), 'edited\n');
         await assert.rejects(run('--check'), (e) => e instanceof BlockedError && /out of date: THIRD-PARTY-NOTICES\.md/.test(e.message));
+        // The job summary says it too, once per run: written, up to date, failed.
+        const parts = summary().split('## Legattice third-party notices').slice(1);
+        assert.equal(parts.length, 3);
+        assert.match(parts[0], /\*\*Result:\*\* wrote THIRD-PARTY-NOTICES\.md and foss\/notices\.json \(2 components\)/);
+        assert.match(parts[1], /\*\*Result:\*\* THIRD-PARTY-NOTICES\.md and foss\/notices\.json are up to date \(2 components\)/);
+        assert.match(parts[2], /\*\*Failed:\*\* out of date: THIRD-PARTY-NOTICES\.md/);
     });
 
     it('writes under --out-dir and leaves the product alone', async () => {
@@ -247,8 +258,34 @@ describe('notices command (serialport 4.8.1, MPL-2.0)', () => {
         fs.writeFileSync(path.join(product, 'foss', 'notice-additions.json'), JSON.stringify(additions));
         writeConfig({ ...CONFIG, additions: 'foss/notice-additions.json' });
         await assert.rejects(run(), (e) => e instanceof BlockedError && /do not match the installed packages/.test(e.message));
-        assert.ok(logs.some((l) => /^::error::.*differs from the file the decision was made on/.test(l)));
+        assert.ok(logs.some((l) => /^::error title=Notice addition::.*differs from the file the decision was made on/.test(l)));
         assert.ok(!fs.existsSync(path.join(product, 'THIRD-PARTY-NOTICES.md')));
+    });
+
+    it('leaves out an addition for a version no longer shipped: warns, records it, and does not fail', async () => {
+        const additions = {
+            format: 1,
+            source: {},
+            additions: [{
+                topic: 'LT-0123456789',
+                package: { id: 'Crate::serialport:0.0.1', ecosystem: 'cargo', name: 'serialport', version: '0.0.1' },
+                licences: ['ISC'],
+                decision: { outcome: 'accept-as', licence: 'ISC', date: '2026-12-07' },
+                files: [{ path: 'src/lib.rs', sha1: '0'.repeat(40), lines: [[1, 1]] }],
+                copyrights: [],
+            }],
+        };
+        fs.writeFileSync(path.join(product, 'foss', 'notice-additions.json'), JSON.stringify(additions));
+        writeConfig({ ...CONFIG, additions: 'foss/notice-additions.json' });
+        await run();
+        const expected = 'unused notice addition LT-0123456789 (cargo:serialport@0.0.1): that version is no longer shipped,'
+            + ' so this addition is left out of the notices; scan the new version with Legattice and update the'
+            + " product's notice-additions.json";
+        assert.ok(logs.includes(`::warning title=Notices::${expected}`), logs.join('\n'));
+        const notices = JSON.parse(read('foss/notices.json'));
+        assert.deepEqual(notices.unusedAdditions, [expected]);
+        assert.deepEqual(notices.components.flatMap((c) => c.additions), []);
+        assert.doesNotMatch(read('THIRD-PARTY-NOTICES.md'), /LT-0123456789/);
     });
 
     it('warns about a copyleft component whose source location is unknown', async () => {
@@ -257,7 +294,7 @@ describe('notices command (serialport 4.8.1, MPL-2.0)', () => {
         }));
         writeConfig({ ...CONFIG, extraComponents: 'extra.json' });
         await run();
-        assert.ok(logs.some((l) => /^::warning::other:libfoo@1\.0: copyleft licence, but no source location/.test(l)));
+        assert.ok(logs.some((l) => /^::warning title=Notices::other:libfoo@1\.0: copyleft licence, but no source location/.test(l)));
     });
 
     it('treats a copyleft licence with an exception as copyleft, also when no component uses it without one', async () => {
@@ -269,7 +306,7 @@ describe('notices command (serialport 4.8.1, MPL-2.0)', () => {
         }));
         writeConfig({ ...CONFIG, extraComponents: 'extra.json' });
         await run();
-        assert.ok(logs.some((l) => /^::warning::other:libbar@2\.0: copyleft licence, but no source location/.test(l)));
+        assert.ok(logs.some((l) => /^::warning title=Notices::other:libbar@2\.0: copyleft licence, but no source location/.test(l)));
         const libbaz = JSON.parse(read('foss/notices.json')).components.find((c) => c.name === 'libbaz');
         assert.equal(libbaz.sourceOffer, 'https://example.org/libbaz-3.0.tar.gz');
         assert.match(read('THIRD-PARTY-NOTICES.md'), /Weak copyleft, LGPL-2\.1-only WITH LLVM-exception: libbar 2\.0, libbaz 3\.0\./);
@@ -287,6 +324,20 @@ describe('notices command (serialport 4.8.1, MPL-2.0)', () => {
         assert.deepEqual(problems(), []);
         await run('--today', '2027-01-01');
         assert.match(problems().join('\n'), /expired on 2026-12-31/);
+        // Not only in notices.json: the run says it too.
+        assert.ok(logs.some((l) => /^::warning title=Policy::1 component\(s\) do not pass the policy .*: serialport 4\.8\.1$/.test(l)),
+            logs.join('\n'));
+        // Also on the run's page, not only as an annotation.
+        assert.match(lastSummary(), /### Warnings \(\d+\)[\s\S]*- \*\*Policy:\*\* 1 component\(s\) do not pass the policy .*: serialport 4\.8\.1/);
+    });
+
+    it('says when the settings name an additions file that does not exist, and still writes the notices', async () => {
+        writeConfig({ ...CONFIG, additions: 'foss/notice-additions.json' });
+        await run();
+        assert.ok(logs.some((l) => /^::warning title=Notices::the settings name "additions": foss\/notice-additions\.json, which does not exist/.test(l)),
+            logs.join('\n'));
+        assert.match(lastSummary(), /- \*\*Notices:\*\* the settings name "additions": foss\/notice-additions\.json, which does not exist/);
+        assert.ok(fs.existsSync(path.join(product, 'THIRD-PARTY-NOTICES.md')));
     });
 
     it('stops on a missing or malformed settings file, naming it', async () => {
@@ -312,6 +363,31 @@ describe('validateConfig', () => {
         assert.throws(() => validateConfig({ ...ok, npm: { lockfile: 'package-lock.json' } }), /"npm" needs/);
         assert.throws(() => validateConfig({ ...ok, intro: 'one paragraph' }), /"intro" must be a list/);
         assert.throws(() => validateConfig({ format: 1, product: { name: 'p' } }), /nothing to list/);
+    });
+});
+
+describe('validateExtraComponents', () => {
+    const good = { name: 'libwebkit2gtk', version: '2.44', license: 'LGPL-2.1-or-later', linkage: 'shared-library' };
+
+    it('returns the components of a complete file', () => {
+        const extra = { components: [good, { ...good, name: 'x', platforms: ['linux'], copyrights: ['Copyright X'], sourceArchive: null }] };
+        assert.equal(validateExtraComponents(extra, ['linux', 'windows']).length, 2);
+    });
+
+    it('names the entry and the field that is missing or wrong, instead of printing "undefined" in the notices', () => {
+        const fails = (component, re, labels = ['linux']) => assert.throws(
+            () => validateExtraComponents({ components: [good, component] }, labels), re);
+        fails({ ...good, version: undefined }, /components\[1\] \(libwebkit2gtk\): "version" is required/);
+        fails({ ...good, linkage: undefined }, /"linkage" must be one of linked, build-time, shared-library, separate-program/);
+        fails({ ...good, linkage: 'static' }, /"linkage" must be one of/);
+        fails({ ...good, copyrights: 'Copyright X' }, /"copyrights" must be a list of lines/);
+        fails({ ...good, platforms: [] }, /"platforms" must be "all" or a list/);
+        assert.throws(() => validateExtraComponents({}, ['all']), /needs "components"/);
+    });
+
+    it('refuses a platform label the product does not have, which would drop the component silently', () => {
+        assert.throws(() => validateExtraComponents({ components: [{ ...good, platforms: ['macos'] }] }, ['linux', 'windows']),
+            /unknown platform label\(s\) macos; the product's are linux, windows/);
     });
 });
 
@@ -361,5 +437,28 @@ describe('productIsGplFamily', () => {
         assert.equal(productIsGplFamily('MIT OR Apache-2.0'), false);
         assert.equal(productIsGplFamily(undefined), false);
         assert.equal(productIsGplFamily('not an ( expression'), false);
+    });
+});
+
+
+describe('renderNoticesSummary (the job summary of the notices command)', () => {
+    it('lists errors before warnings, each with its title, and escapes Markdown', () => {
+        const md = renderNoticesSummary({
+            failed: '1 notice addition(s) do not match',
+            notes: [
+                { level: 'warning', title: 'Notices', message: 'no source for <libfoo> | 1.0' },
+                { level: 'error', title: 'Notice addition', message: 'file src/a.c differs' },
+            ],
+        });
+        assert.match(md, /^## Legattice third-party notices\n\n\*\*Failed:\*\* 1 notice addition\(s\) do not match\n/);
+        assert.ok(md.indexOf('### Errors (1)') < md.indexOf('### Warnings (1)'), md);
+        assert.match(md, /- \*\*Notice addition:\*\* file src\/a\.c differs/);
+        assert.match(md, /- \*\*Notices:\*\* no source for \<libfoo\> \\| 1\.0/);
+    });
+
+    it('says plainly when there was nothing to warn about', () => {
+        const md = renderNoticesSummary({ outcome: 'wrote X (3 components)' });
+        assert.match(md, /\*\*Result:\*\* wrote X \(3 components\)\n\nNo warnings\.\n/);
+        assert.doesNotMatch(md, /### /);
     });
 });

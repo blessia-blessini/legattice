@@ -236,7 +236,7 @@ export function attachAdditions(entries, data, policy, standardTexts, readFile =
         const label = `${a.topic} (${a.package.ecosystem}:${a.package.name}@${a.package.version})`;
         const entry = byKey.get(`${a.package.ecosystem}:${a.package.name}@${a.package.version}`);
         if (!entry) {
-            unused.push(`unused notice addition ${label}: that version is not shipped, so its notices are not in the notices; scan the new version with Legattice and update the product's notice-additions.json`);
+            unused.push(`unused notice addition ${label}: that version is no longer shipped, so this addition is left out of the notices; scan the new version with Legattice and update the product's notice-additions.json`);
             continue;
         }
         const quotes = new Map(); // text -> Set(path)

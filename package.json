@@ -2,7 +2,7 @@
   "name": "legattice",
   "version": "0.0.1",
   "private": true,
-  "description": "FOSS scans and the ledger of what they leave open",
+  "description": "Third-party FOSS notices and package scans — shallow notices from lock files alone, or deep scans with human decisions tracked in a ledger.",
   "license": "AGPL-3.0-or-later",
   "type": "module",
   "engines": {

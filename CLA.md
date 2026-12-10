@@ -2,7 +2,7 @@
 
 Thank you for contributing to Legattice. Legattice is offered under two licences: the GNU Affero
 General Public License, version 3 or later (AGPL-3.0-or-later), and a commercial licence (see
-[README.md § LICENSING](README.md#licensing)). To keep offering both, the maintainer needs the right
+[README.md § LICENSING](README.md#4-licensing)). To keep offering both, the maintainer needs the right
 to distribute your contribution under both. This agreement grants that right. **You keep the
 copyright in your contribution**, and you remain free to use it in any other way you like.
 

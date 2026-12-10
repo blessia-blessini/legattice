@@ -12,7 +12,7 @@ request.
 ## Licence agreement
 
 Legattice is offered under the AGPL-3.0-or-later and, alternatively, under a commercial licence (see
-[README.md § LICENSING](README.md#licensing)). To keep offering both, every contribution needs the
+[README.md § LICENSING](README.md#4-licensing)). To keep offering both, every contribution needs the
 [Legattice Individual Contributor Licence Agreement (CLA)](CLA.md). In short: **you keep the
 copyright in your contribution** and grant the maintainer a licence to distribute it under both
 licences; in return, every version of Legattice that contains it stays available under an

@@ -5,6 +5,11 @@ ledger is where those decisions are written down — one file per decided topic,
 folder of the product's **ledger repository**, committed to Git like any other change. It is the
 only place a person writes; everything else is computed from the scan and the ledger.
 
+The `ledger/*.json` decision files below use **Legattice's own format**. Beside them sits `ort.yml`,
+which uses [ORT's repository configuration format](https://oss-review-toolkit.org/ort/docs/configuration/ort-yml)
+— this page gives only a short practical summary of `ort.yml` for Legattice users; see ORT's
+documentation for its full schema.
+
 *Legattice records decisions; it does not make them. A decision is a person's, and not legal advice
 from this tool.*
 
@@ -13,9 +18,27 @@ from this tool.*
 Each product has a repository of its own for its ledger, next to its ORT repository configuration:
 
 ```text
-ledger/          the decisions, one file per topic
-ort.yml          what the product does not ship (the scan's repository_config)
+ledger/          the decisions, one file per topic (Legattice's own JSON format)
+ort.yml          what the product does not ship (ORT's repository configuration, the scan's repository_config)
 ```
+
+`ort.yml` is an [ORT repository configuration](https://oss-review-toolkit.org/ort/docs/configuration/ort-yml)
+(only a brief example is shown here; see ORT's documentation for all options). For example, to leave
+a product's tests out of the scan:
+
+```yaml
+excludes:
+  paths:
+  - pattern: "test/**"
+    reason: "TEST_OF"
+    comment: "Tests and their fixtures; not shipped."
+```
+
+Legattice cannot detect an overly broad path exclude (one that hides shipped third-party files) or a
+typo in an `ort.yml` pattern — review path patterns carefully.
+
+A product that excludes nothing leaves `ort.yml` out and calls the scan with `repository_config: ''`.
+To start, `ledger/` holds only a `README.md` (Git keeps no empty folder).
 
 It can be **private** while the product and its scan are public. Why a topic was decided and who
 decided are the part worth keeping private; the scan's outputs never carry them (below).
@@ -26,15 +49,31 @@ secrets, so a public run's log shows `***` for both:
 | Where the scan runs | Secrets |
 |---|---|
 | called from the product's workflow | `ledger_repository` (owner/name) and `ledger_key` (the private half of the deploy key), passed by the caller |
-| started here (**Actions → Scan (ORT)**) | repository secrets `LEGATTICE_LEDGER_REPOSITORY` and `LEGATTICE_LEDGER_KEY` |
+| started in Legattice (**Actions → Scan (ORT)** or **Trial run**) | repository secrets `LEGATTICE_LEDGER_REPOSITORY` and `LEGATTICE_LEDGER_KEY` |
+| **Self-scan** (Legattice scanning itself) | repository secrets `SELF_LEDGER_REPOSITORY` and `SELF_LEDGER_KEY` |
 
-Create the key once and give the private half only to the secrets, never to anyone:
+Create the key and set both secrets of the product once, in any folder, with `gh` logged in. Replace
+`<owner>/<ledger repository>` and `<owner>/<product repository>` with your two repositories. The
+private half goes only into the product's secret, never to anyone.
+
+PowerShell 7:
 
 ```powershell
-ssh-keygen -t ed25519 -N "" -C "ledger read" -f $env:TEMP\ledger_ro
-gh repo deploy-key add $env:TEMP\ledger_ro.pub -R <owner>/<ledger repository> -t "scan (read-only)"
-Get-Content -Raw $env:TEMP\ledger_ro | gh secret set LEGATTICE_LEDGER_KEY -R <owner>/<repository>
-Remove-Item $env:TEMP\ledger_ro, $env:TEMP\ledger_ro.pub
+ssh-keygen -t ed25519 -N "" -C "ledger read" -f "$env:TEMP\ledger_ro"
+gh repo deploy-key add "$env:TEMP\ledger_ro.pub" -R <owner>/<ledger repository> -t "scan (read-only)"
+Get-Content -Raw "$env:TEMP\ledger_ro" | gh secret set LEGATTICE_LEDGER_KEY -R <owner>/<product repository>
+gh secret set LEGATTICE_LEDGER_REPOSITORY -R <owner>/<product repository> --body "<owner>/<ledger repository>"
+Remove-Item "$env:TEMP\ledger_ro", "$env:TEMP\ledger_ro.pub"
+```
+
+bash:
+
+```sh
+ssh-keygen -t ed25519 -N "" -C "ledger read" -f "${TMPDIR:-/tmp}/ledger_ro"
+gh repo deploy-key add "${TMPDIR:-/tmp}/ledger_ro.pub" -R <owner>/<ledger repository> -t "scan (read-only)"
+gh secret set LEGATTICE_LEDGER_KEY -R <owner>/<product repository> < "${TMPDIR:-/tmp}/ledger_ro"
+gh secret set LEGATTICE_LEDGER_REPOSITORY -R <owner>/<product repository> --body "<owner>/<ledger repository>"
+rm "${TMPDIR:-/tmp}/ledger_ro" "${TMPDIR:-/tmp}/ledger_ro.pub"
 ```
 
 Without `--allow-write` the key can only read: a leaked key can read the ledger, never change a
@@ -55,6 +94,12 @@ The scan's outputs — `topics.json`, `topics.md`, the job summary, `notice-addi
 drafts — leave out `rationale` and `decidedBy` (`PRIVATE_DECISION_FIELDS` in `src/ledger/ledger.mjs`).
 They keep the outcome, the licence and the dates: the outcome is what the product's notices carry
 anyway. A decided topic, its package and its findings stay visible; they come from public packages.
+
+`ort.yml` is not private once a scan has run. `scan.yml` does not print it to the job log or upload
+the file itself, but ORT copies its **whole** content — every exclude, curation and resolution, with
+its `reason` and `comment` — into its results, which are in the `plan` and results artifacts; on a
+public product, anyone signed in to GitHub can download them. Keep private reasons only in
+`ledger/*.json` (`rationale`, `decidedBy`), never in `ort.yml` ([PRIVACY.md](../PRIVACY.md)).
 
 ## A decision
 
@@ -77,7 +122,7 @@ anyway. A decided topic, its package and its findings stay visible; they come fr
     "outcome": "accept-as",
     "licence": "MIT",
     "rationale": "The package declares no licence; its license file is the full MIT text.",
-    "decidedBy": "<the person who decided>",
+    "decidedBy": "Jane Doe",
     "date": "2026-10-27",
     "expires": null
   }
@@ -90,9 +135,9 @@ The top part — `id`, `key`, `title`, `evidence` — is written by the scan and
 | Field | What |
 |---|---|
 | `outcome` | one of the four below |
-| `licence` | only for `accept-as`: the licence the finding is settled as, an SPDX expression (`MIT`, `MIT OR Apache-2.0`) |
+| `licence` | only for `accept-as`: the licence the finding is settled as, an SPDX expression (`MIT`, `MIT OR Apache-2.0`); `null`, `""`, or omitted for the other outcomes |
 | `rationale` | why, in words — what someone reading this in two years needs |
-| `decidedBy` | the person who decided |
+| `decidedBy` | the person who decided (any non-empty identifier, such as a name or handle) |
 | `date` | the day, `YYYY-MM-DD` |
 | `expires` | optional: a day after `date` when the decision must be looked at again; `null` for never |
 
@@ -106,7 +151,11 @@ The top part — `id`, `key`, `title`, `evidence` — is written by the scan and
 | `remove` | the component must leave the product | a licence the product cannot accept |
 
 The last column only shows where an outcome *can* fit; whether it fits a topic is the person's
-decision. The khroma file above is an example of the format, not a decision.
+decision. The khroma file above is an example of the format, not a decision. Note that for a
+`no-declared-licence` package like `khroma`, the ledger decision closes the scan topic, while the
+notices and policy check also need a matching `clarifications` entry in `policy.json` (an addition
+only adds extra licences beside a declared one; see
+[notices.md](notices.md#41-what-counts-as-an-addition)).
 
 ## How a topic is closed
 
@@ -130,15 +179,18 @@ copy. The steps:
    It downloads the run's drafts, gives the draft of a reopened topic its earlier decision in full,
    `rationale` included (which the public run left out), and writes each into `ledger/` with its
    name as it is — never over a file already there. It finds the ledger as the one folder next to
-   the Legattice clone that holds `ledger/` and `ort.yml`; with several, give `--ledger <folder>`.
-   (`fill-drafts` completes drafts already downloaded; it needs `--ledger <folder>` and does not
-   search.) A draft counts only once it is
-   **signed** (below).
+   the Legattice clone that holds a `ledger/` folder (`ort.yml` is optional); with several, give
+   `--ledger <ledger clone>/ledger`. To complete drafts already downloaded (for example
+   `./results/topics/drafts`), run `fill-drafts` instead (it does not search):
+   `node legattice/src/scan/cli.mjs fill-drafts --drafts <downloaded drafts> --ledger <ledger clone>/ledger --out-dir <ledger clone>/ledger`.
+   A draft counts only once it is **signed** (below).
 3. Fill in `decision`, then sign it: `decidedBy` and `date`. Rename the label in the middle of the
    file name to `decided` (below), and delete the older `decided` file of a reopened topic. Commit
    and push. A decision can go through a pull request so a second person sees it before it counts.
 4. Re-run the stopped jobs (`gh run rerun <run id> --failed -R <owner>/<repository>`); the scan
-   shows the topic as **closed**.
+   shows the topic as **closed**. Re-running failed jobs reuses the scan plan and shards' results for
+   7 days (their retention in `scan.yml`); after that, start a fresh scan instead, which takes up the
+   store saved before `block_at` failed.
 
 ### Signed or not
 
@@ -219,8 +271,8 @@ Every file, signed or not:
 
 A signed file, besides:
 
-- `outcome` is one of the four; `licence` is a well-formed expression for `accept-as`, and empty
-  otherwise.
+- `outcome` is one of the four; `licence` is a well-formed SPDX expression for `accept-as`, and
+  `null`, `""`, or omitted for the other outcomes.
 - `rationale` and `decidedBy` are written; `date` and `expires` are real days, `expires` after `date`.
 
 Other files in the ledger folder (a `README.md`) are ignored.

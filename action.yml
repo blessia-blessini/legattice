@@ -35,7 +35,7 @@
 #
 #     - uses: actions/checkout@v6            # the product
 #     - uses: blessia-blessini/legattice@v1
-#       timeout-minutes: 20
+#       timeout-minutes: 350   # job maximum less a margin (README)
 #       with:
 #         additions: results/topics/notice-additions.json   # optional
 #
@@ -81,7 +81,7 @@ runs:
   using: composite
   steps:
     - name: Set up Node
-      uses: actions/setup-node@v6
+      uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
       with:
         node-version: '24'
 

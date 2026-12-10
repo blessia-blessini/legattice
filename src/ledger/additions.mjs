@@ -114,8 +114,13 @@ export function topicFiles(topic, item) {
  * notice-additions.json from the scanned items (openTopics().items)
  * and the topics after the ledger (applyLedger().topics). `source`
  * says what was scanned and by which run; it is copied as given.
+ *
+ * A decision whose files include one ORT recorded no SHA-1 for is not
+ * an addition: the product could not check that file against the one
+ * decided on, and `notices` refuses such an entry. It goes into
+ * `unverifiable` ({ topic, package, files }) for the caller to report.
  */
-export function noticeAdditions(items, topics, source = {}) {
+export function noticeAdditions(items, topics, source = {}, unverifiable = []) {
     const itemsById = new Map(items.filter((i) => i.kind === 'package').map((i) => [i.id, i]));
     const additions = [];
     for (const topic of topics) {
@@ -123,6 +128,11 @@ export function noticeAdditions(items, topics, source = {}) {
         const item = itemsById.get(topic.package);
         if (!licences.length || !item) continue;
         const files = topicFiles(topic, item);
+        const unchecked = files.filter((f) => !f.sha1).map((f) => f.path);
+        if (unchecked.length) {
+            unverifiable.push({ topic: topic.id, package: item.id, files: unchecked });
+            continue;
+        }
         const paths = new Set(files.map((f) => f.path));
         const copyrights = [...new Set(item.copyrights.filter((c) => paths.has(c.path)).map((c) => c.statement))].sort(byText);
         const { type, name, version } = splitId(item.id);

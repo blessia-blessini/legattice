@@ -120,7 +120,7 @@ jobs:
     name: ort (${{ matrix.manager }})
     steps:
     - name: 100. Check out the product
-      uses: actions/checkout@v6
+      uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
       with:
         repository: ${{ inputs.repository }}
         ref: ${{ inputs.ref }}
@@ -129,7 +129,7 @@ jobs:
 
     # Legattice itself, for the ledger checkout below.
     - name: 101. Check out Legattice
-      uses: actions/checkout@v6
+      uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
       with:
         path: legattice
         persist-credentials: false
@@ -195,20 +195,23 @@ jobs:
         mkdir -p cache/scan-results
         cat out/config.yml
         repo_config_arg=""
+        mkdir -p repo-config
         if [ -n "$REPOSITORY_CONFIG" ]; then
-          cp "$LEDGER_ROOT/$REPOSITORY_CONFIG" out/repository-config.yml
-          repo_config_arg="--repository-configuration-file /work/out/repository-config.yml"
-          cat out/repository-config.yml
+          # Outside out/, which is uploaded, and not printed: the ledger repository may be
+          # private. ORT still copies the whole ort.yml (repository.config) into its results, which are uploaded.
+          cp "$LEDGER_ROOT/$REPOSITORY_CONFIG" repo-config/repository-config.yml
+          repo_config_arg="--repository-configuration-file /work/repo-config/repository-config.yml"
+          echo "Repository configuration: $REPOSITORY_CONFIG from the ledger repository"
         fi
         echo "REPO_CONFIG_ARG=$repo_config_arg" >> "$GITHUB_ENV"
-        chmod -R a+rwX product out cache
+        chmod -R a+rwX product out cache repo-config
         docker pull --quiet "$ORT_IMAGE"
 
     # Scan results of earlier runs (same manager, same ORT version): packages
     # already scanned are skipped. The newest run's cache wins.
     - name: 115. Restore earlier scan results
       if: inputs.scan
-      uses: actions/cache/restore@v5
+      uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
       with:
         path: cache/scan-results
         key: ort-scan-${{ env.ORT_VERSION }}-${{ matrix.manager }}-${{ github.run_id }}
@@ -239,7 +242,7 @@ jobs:
 
     - name: 135. Save scan results for the next run
       if: always() && inputs.scan
-      uses: actions/cache/save@v5
+      uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
       with:
         path: cache/scan-results
         key: ort-scan-${{ env.ORT_VERSION }}-${{ matrix.manager }}-${{ github.run_id }}
@@ -258,8 +261,9 @@ jobs:
 
     - name: 150. Upload the results
       if: success() || failure()
-      uses: actions/upload-artifact@v7
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: ort-${{ env.ORT_VERSION }}-${{ matrix.manager }}
         path: out/
         if-no-files-found: warn
+        overwrite: true   # a re-run of this run replaces its own results
