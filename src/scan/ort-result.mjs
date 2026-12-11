@@ -129,8 +129,10 @@ export const vcsKey = (vcs) => `${vcs?.url ?? ''}@${vcs?.revision ?? ''}`;
  *   (Cargo, NPM and Unmanaged in Lattice); grouping scans it once.
  *
  * Packages ORT would skip anyway (no source origins, metadata only) are
- * left out. Packages that are only in excluded scopes are not known here;
- * they cost a shard nothing, as ORT skips them.
+ * left out, and so are the product's own repository packages
+ * (ownRepositoryPackages): its code is the project's unit. Packages
+ * that are only in excluded scopes are not known here; they cost a
+ * shard nothing, as ORT skips them.
  */
 export function workUnits(analyzed) {
     const units = [];
@@ -138,8 +140,9 @@ export function workUnits(analyzed) {
     for (const { manager, result } of analyzed) {
         checkManagerName(manager);
         const content = analyzerContent(manager, result);
+        const own = new Set(ownRepositoryPackages(result));
         for (const pkg of content.packages) {
-            if (pkg.source_code_origins?.length === 0 || pkg.is_metadata_only === true) continue;
+            if (pkg.source_code_origins?.length === 0 || pkg.is_metadata_only === true || own.has(pkg.id)) continue;
             units.push({
                 key: `package:${manager}:${pkg.id}`,
                 kind: 'package',
@@ -187,6 +190,49 @@ export function filterAnalyzerResult(ortResult, keepIds) {
     return copy;
 }
 // filterAnalyzerResult END ************************************
+
+
+//**************************************************************
+// ownRepositoryPackages
+//**************************************************************
+/**
+ * The ids of the packages that are the scanned product's own repository
+ * at the scanned commit: no source archive, and a VCS URL and revision
+ * equal to the repository's (both non-empty). ORT lists one for each
+ * `uses: ./…` in a workflow (a GitHub Action of the product itself).
+ * It is the product's own code, scanned as the project; scanning it as
+ * a package again can only fail -- ORT keeps one of the references'
+ * paths, which may be a folder of the job, not of the repository (a
+ * checkout path such as legattice/.github/actions/ledger).
+ * The topics recognise the same packages by their scan provenance
+ * (isScannedRepository, src/topics/topics.mjs).
+ */
+export function ownRepositoryPackages(ortResult) {
+    const repo = ortResult?.repository?.vcs_processed;
+    if (typeof repo?.url !== 'string' || repo.url === '' || typeof repo?.revision !== 'string' || repo.revision === '') return [];
+    return analyzerContent('own', ortResult).packages
+        .filter((pkg) => !pkg.source_artifact?.url
+            && pkg.vcs_processed?.url === repo.url
+            && pkg.vcs_processed?.revision === repo.revision)
+        .map((pkg) => pkg.id);
+}
+// ownRepositoryPackages END ***********************************
+
+
+//**************************************************************
+// skipOwnRepositoryPackages
+//**************************************************************
+/**
+ * The analyzer result with the product's own repository packages
+ * (ownRepositoryPackages) left out of every scan -- their source origins
+ * emptied, as filterAnalyzerResult does -- and their ids.
+ */
+export function skipOwnRepositoryPackages(ortResult) {
+    const own = new Set(ownRepositoryPackages(ortResult));
+    const keep = new Set(analyzerContent('own', ortResult).packages.map((p) => p.id).filter((id) => !own.has(id)));
+    return { result: own.size ? filterAnalyzerResult(ortResult, keep) : ortResult, skipped: [...own].sort() };
+}
+// skipOwnRepositoryPackages END *******************************
 
 
 //**************************************************************

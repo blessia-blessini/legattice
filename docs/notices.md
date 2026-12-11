@@ -523,8 +523,11 @@ with `--check` (CI), or after writing the notices.
 ## 6. The SBOM
 
 An **SBOM** (Software Bill of Materials) is a machine-readable list of the components a product
-ships. The `sbom` command writes one per build target, in the CycloneDX 1.6 JSON format, from the
-product's `notices.json`: like the gate, it needs neither the lock files' packages nor the network.
+ships. The `sbom` command writes one per build target — **only when it is run**: neither the notices
+action nor the scan writes this SBOM, and it is gone when the job ends unless the workflow keeps it
+([when an SBOM is produced](outputs.md#11-when-an-sbom-is-produced)). It writes it in the CycloneDX
+1.6 JSON format, from the product's `notices.json`: like the gate, it needs neither the lock files'
+packages nor the network.
 
 In the product's folder, with Legattice cloned beside it (section 1):
 
@@ -556,10 +559,41 @@ file, labelled `all`. Each file lists the components of `notices.json` shipped o
   licence (2.1);
 - the purl (Cargo, npm) and the source repository.
 
-The system packages (2.4) are not in it: the SBOM of a built bundle lists them. The file has no
-timestamp and its serial number is derived from its content, so the same commit gives the same file
-(LGT-REQ-09). It **fails** (usage error) when `notices.json` is missing or malformed, when `--targets`
+The system packages (2.4) are not in it: the SBOM of a built bundle lists them, which `release-files`
+can add to the release's zip (6.1). The file has no timestamp and its serial number is derived from
+its content, so the same commit gives the same file (LGT-REQ-09). It **fails** (usage error) when `notices.json` is missing or malformed, when `--targets`
 names a target the settings do not have, or when no version is known.
+
+### 6.1 The release files: everything a release attaches, in one step
+
+The `release-files` command writes what a product's release attaches, from the same inputs as `sbom`:
+
+```sh
+node ../legattice/src/scan/cli.mjs release-files --product . --out-dir release-files
+```
+
+It writes two files into `--out-dir`:
+
+- **`<name>_<version>_sbom.zip`**: one SBOM per target, as `sbom` writes them (each combining every
+  package manager and the extra components, with the ledger's decisions), plus every CycloneDX file
+  `--include` names: SBOMs the product made itself, for example one of the system packages inside a
+  bundle it built (2.4). The files are sorted by name; the zip has a fixed date (1980-01-01) and is
+  written by Legattice with Node's built-ins, so the same commit gives the same bytes (LGT-REQ-09).
+- **the notices** (`THIRD-PARTY-NOTICES.md`, or the file `output.notices` names), copied.
+
+| Option | What |
+|---|---|
+| `--product P`, `--config F`, `--targets T,…`, `--version V` | as for `sbom` (section 6) |
+| `--out-dir D` | the folder to write to (required) |
+| `--include F1,F2,…` | CycloneDX JSON files to add to the zip, under their file names |
+
+Attaching the files is one line in the product's release job, for example
+`gh release upload "$TAG" release-files/*`: Legattice attaches nothing itself, so it never needs
+write access to a product ([outputs.md](outputs.md#2-bringing-them-into-the-product)).
+
+It **fails** (usage error) for the same reasons as `sbom`, and when the notices are missing (make or
+check them first), when an included file is missing, not JSON or not CycloneDX (`"bomFormat":
+"CycloneDX"`), or when two files in the zip would have the same name.
 
 ## 7. The vulnerability audit
 

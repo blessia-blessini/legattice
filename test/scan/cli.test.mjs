@@ -93,6 +93,22 @@ describe('scan workflow steps', () => {
         await assert.rejects(main(['managers', '--out', at('m.txt')], quiet), /either --dry-run or --list/);
     });
 
+    it('skip-own: leaves the product\'s own repository packages out in place and names them; changes nothing otherwise', async () => {
+        const own = pkg('GitHubAction:owner:product:' + REVISION, {
+            url: null, vcs_processed: { type: 'Git', url: REPO, revision: REVISION, path: 'legattice/.github/actions/ledger' },
+        });
+        write(at('own', 'GitHubAction', 'analyzer-result.json'), analyzerResult({ projects: [project('GitHubAction::product:')], packages: [own] }));
+        write(at('own', 'NPM', 'analyzer-result.json'), analyzerResult({ projects: [project('NPM::app:1')], packages: [pkg('NPM::a:1')] }));
+        write(at('own-managers.txt'), 'GitHubAction\nNPM\n');
+        const npmBefore = fs.readFileSync(at('own', 'NPM', 'analyzer-result.json'), 'utf8');
+        const env = { GITHUB_STEP_SUMMARY: at('own-summary.md') };
+        await main(['skip-own', '--analyzer-dir', at('own'), '--managers', at('own-managers.txt')], { ...quiet, env });
+        assert.deepEqual(read(at('own', 'GitHubAction', 'analyzer-result.json')).analyzer.result.packages[0].source_code_origins, []);
+        assert.equal(fs.readFileSync(at('own', 'NPM', 'analyzer-result.json'), 'utf8'), npmBefore);
+        assert.match(fs.readFileSync(at('own-summary.md'), 'utf8'), /own repository[\s\S]*GitHubAction:owner:product:0123/);
+        await assert.rejects(main(['skip-own', '--analyzer-dir', at('own')], quiet), /--managers is required/);
+    });
+
     it('plan: writes the plan, the job summary and the shard list', async () => {
         const env = { GITHUB_OUTPUT: at('github-output.txt'), GITHUB_STEP_SUMMARY: at('summary.md') };
         await main(['plan', '--analyzer-dir', at('analyzer'), '--managers', at('managers.txt'), '--max-shards', '16',

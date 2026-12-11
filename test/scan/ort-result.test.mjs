@@ -29,7 +29,8 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import {
-    checkManagerName, filterAnalyzerResult, parseDryRunManagers, parseManagerList, provenanceKey, scanErrors, scanTimings, workUnits,
+    checkManagerName, filterAnalyzerResult, ownRepositoryPackages, parseDryRunManagers, parseManagerList, provenanceKey, scanErrors,
+    scanTimings, skipOwnRepositoryPackages, workUnits,
 } from '../../src/scan/ort-result.mjs';
 import {
     analyzerResult, artifactProvenance, pkg, project, REPO, repositoryProvenance, REVISION, scanResult,
@@ -148,6 +149,54 @@ describe('filterAnalyzerResult', () => {
         assert.deepEqual(input, before);
         assert.deepEqual(out.analyzer.result.packages.map((p) => p.source_code_origins), [[], ['VCS'], []]);
         assert.deepEqual(out.analyzer.result.projects, input.analyzer.result.projects);
+    });
+});
+
+describe('the product\'s own repository as a package (uses: ./... in its workflows)', () => {
+    // As ORT lists Legattice's own action: no archive, the repository's URL and commit,
+    // and a path of the job (the checkout folder), not of the repository.
+    const self = (id, extra = {}) => pkg(id, {
+        url: null, vcs_processed: { type: 'Git', url: REPO, revision: REVISION, path: 'legattice/.github/actions/ledger' }, ...extra,
+    });
+    const result = () => analyzerResult({
+        projects: [project('GitHubAction::product:')],
+        packages: [
+            self('GitHubAction:owner:product:' + REVISION),
+            pkg('GitHubAction:actions:checkout:abc'),
+            self('GitHubAction:owner:product-old:x', { vcs_processed: { type: 'Git', url: REPO, revision: 'another', path: '' } }),
+            self('GitHubAction:owner:archived:x', { source_artifact: { url: 'https://example.org/a.tgz', hash: { value: '', algorithm: '' } } }),
+        ],
+    });
+
+    it('finds only a package without archive at the repository\'s URL and commit', () => {
+        assert.deepEqual(ownRepositoryPackages(result()), ['GitHubAction:owner:product:' + REVISION]);
+    });
+
+    it('finds none when the repository\'s URL or commit is unknown', () => {
+        const unknown = result();
+        unknown.repository.vcs_processed.revision = '';
+        assert.deepEqual(ownRepositoryPackages(unknown), []);
+    });
+
+    it('empties only their source origins, leaves the input alone and names them', () => {
+        const input = result();
+        const before = structuredClone(input);
+        const { result: out, skipped } = skipOwnRepositoryPackages(input);
+        assert.deepEqual(input, before);
+        assert.deepEqual(skipped, ['GitHubAction:owner:product:' + REVISION]);
+        assert.deepEqual(out.analyzer.result.packages.map((p) => p.source_code_origins), [[], undefined, undefined, undefined]);
+    });
+
+    it('returns the same result when there is nothing to skip', () => {
+        const input = analyzerResult({ projects: [project('NPM::app:1')], packages: [pkg('NPM::a:1')] });
+        const { result: out, skipped } = skipOwnRepositoryPackages(input);
+        assert.equal(out, input);
+        assert.deepEqual(skipped, []);
+    });
+
+    it('is never a unit of the plan, so no shard scans it', () => {
+        const ids = workUnits([{ manager: 'GitHubAction', result: result() }]).filter((u) => u.kind === 'package').map((u) => u.id);
+        assert.deepEqual(ids.sort(), ['GitHubAction:actions:checkout:abc', 'GitHubAction:owner:archived:x', 'GitHubAction:owner:product-old:x']);
     });
 });
 

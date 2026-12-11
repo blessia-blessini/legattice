@@ -487,6 +487,12 @@ jobs:
       run: |
         set -euo pipefail
         mkdir -p cache
+        # The product's own repository as a package (a workflow calling
+        # uses: ./...) is its own code, scanned as the project; as a package
+        # ORT may look for it at a path of the job, not of the repository,
+        # and fail. The plan leaves it out already; this keeps the final
+        # scan below from scanning it. The files are this job's download.
+        node legattice/src/scan/cli.mjs skip-own --analyzer-dir out/analyzer --managers out/managers.txt
         chmod -R a+rwX out cache
         docker pull --quiet "$ORT_IMAGE"
 

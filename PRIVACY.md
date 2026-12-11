@@ -1,7 +1,8 @@
 # Privacy Statement — Legattice
 
-**Publisher:** Blessia · blessini.com
-**Contact:** blessia AT blessini.com
+**Publisher:** Blessia Blessini, owner of blessini.com\
+**Contact:** blessia AT blessini.com\
+**Effective date:** 2026-12-10
 
 ---
 

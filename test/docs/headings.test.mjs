@@ -39,7 +39,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.
 const read = (file) => fs.readFileSync(path.join(ROOT, file), 'utf8').replace(/\r\n/g, '\n');
 
 /** The documents whose sections are numbered (repository-relative). */
-const NUMBERED = ['README.md', 'docs/notices.md', 'docs/scan.md'];
+const NUMBERED = ['README.md', 'docs/notices.md', 'docs/outputs.md', 'docs/scan.md'];
 
 
 //**************************************************************

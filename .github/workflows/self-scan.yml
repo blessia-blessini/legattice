@@ -41,6 +41,14 @@
 #   The run's results artifact holds the topic list, the SBOM and
 #   the drafts; the cheat sheet at the end of its summary says how
 #   to decide the open topics.
+#
+#   After a passing scan, job release-files makes Legattice's own
+#   release files with the release-files command (BL-18): the
+#   committed notices (checked to be up to date) and the SBOM with
+#   the ledger's decisions, in legattice_<version>_sbom.zip. On a
+#   tag they are attached to the tag's GitHub release -- a draft made here when
+#   there is none; the maintainer publishes it (docs/requirements.md,
+#   Versions). Run by hand they are only uploaded as an artifact.
 ################################################################
 name: Self-scan
 
@@ -74,3 +82,86 @@ jobs:
       # product's build would.
       # consider changing if standards are lower (fail only on severe license issues)
       block_at: low
+
+  ################################################################
+  # release-files (BL-14): only after a passing scan, so a release
+  # never gets files of a commit with undecided topics.
+  ################################################################
+  release-files:
+    needs: scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write   # create the draft release, attach the files
+    steps:
+    - name: 100. Checkout (the scanned commit)
+      uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+    - name: 110. Install Node
+      uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+      with:
+        node-version: '24'
+
+    # The version comes from package.json; on a tag it must be the tag's,
+    # or the SBOM would name a version the release is not.
+    - name: 120. Notices up to date, release files
+      id: files
+      shell: bash
+      env:
+        IS_TAG: ${{ startsWith(github.ref, 'refs/tags/v') }}
+        TAG: ${{ github.ref_name }}
+      run: |
+        set -euo pipefail
+        VERSION=$(node -p "require('./package.json').version")
+        if [ "$IS_TAG" = "true" ] && [ "v$VERSION" != "$TAG" ]; then
+          echo "::error::tag $TAG but package.json says $VERSION: set the version before tagging"
+          exit 1
+        fi
+        node src/scan/cli.mjs notices --product . --check
+        node src/scan/cli.mjs release-files --product . --out-dir release-files
+        ls -l release-files
+        echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+    - name: 130. Upload the release files
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: release-files
+        path: release-files/
+        if-no-files-found: error
+
+    # Attaches to the tag's release; makes a draft when there is none, so
+    # pushing the tag first and publishing afterwards both work. --clobber:
+    # a re-run replaces the files with the same ones (the SBOM has no
+    # timestamp, LGT-REQ-09).
+    - name: 140. Attach them to the tag's release
+      if: startsWith(github.ref, 'refs/tags/v')
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        TAG: ${{ github.ref_name }}
+        VERSION: ${{ steps.files.outputs.version }}
+      run: |
+        set -euo pipefail
+        if gh release view "$TAG" > /dev/null 2>&1; then
+          gh release upload "$TAG" release-files/* --clobber
+          URL=$(gh release view "$TAG" --json url --jq .url)
+          STATE="attached to the existing release"
+        else
+          # gh release create prints the new release's URL; a draft is not
+          # found by its tag right away, so it is not looked up again.
+          URL=$(gh release create "$TAG" release-files/* --draft --verify-tag \
+            --title "Legattice $VERSION" \
+            --notes "Legattice $VERSION. Attached: its third-party notices (THIRD-PARTY-NOTICES.md) and its SBOM (CycloneDX, in legattice_${VERSION}_sbom.zip), made by self-scan run ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}.")
+          STATE="attached to a new draft release"
+        fi
+        {
+          echo "### Release files ${STATE}: ${TAG}"
+          echo
+          ls release-files | sed 's/^/- /'
+          echo
+          echo "## What to do now — cheat sheet"
+          echo
+          echo "Open ${URL} (a draft: **Edit**),"
+          echo "tick **Publish this Action to the GitHub Marketplace**, choose a category, and **Publish release**."
+          echo "Nothing to do if it is published already."
+        } >> "$GITHUB_STEP_SUMMARY"

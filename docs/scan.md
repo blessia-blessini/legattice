@@ -37,7 +37,8 @@ by side, up to 18 jobs at once.
       7. write down how long everything took (for the next guess)
       8. list the open topics: what a person must decide (docs/topics.md),
          after the decisions already made (docs/ledger.md)
-      9. write the reports: CycloneDX SBOM, ORT WebApp HTML report
+      9. write the reports, per package manager: an SBOM and a web page, to look
+         at, not to ship (the SBOM to ship: docs/outputs.md, 1.1)
          (third-party notices are generated separately: docs/notices.md)
 ```
 
@@ -55,6 +56,12 @@ A piece ("work unit") is one of:
   selection of packages, so packages can go to any shard;
 - **the product's own repository** — everything that is not a package: the product's own code,
   and copied-in C/C++ that nobody declared. ORT scans it as one block; it cannot be split today.
+
+A workflow that calls the product's own workflows or actions (`uses: ./…`) makes ORT list the
+product's own repository at the scanned commit as a package too. It is not scanned as one (`skip-own`
+in the merge job; the plan leaves it out): its code is already the piece above, and ORT may look for it
+at a folder of the job instead of the repository (Legattice's own `./legattice/.github/actions/ledger`)
+and fail. The merge job's summary names it.
 
 C/C++ that comes through Conan or Bazel, or that is declared in an SPDX document file, is a package
 and is spread like any other.

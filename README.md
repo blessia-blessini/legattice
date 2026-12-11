@@ -12,7 +12,8 @@ from lock files alone, or **deep scans** with human decisions tracked in a ledge
 A product that ships open-source packages must pass on their licences and copyright lines (its
 third-party notices). Give Legattice a product (its Git repository, at a tag, branch or commit) and
 it produces those notices, a Software Bill of Materials (SBOM: a machine-readable list of the
-product's packages, versions and licences, in the standard CycloneDX format), and a list of
+product's packages, versions and licences, in the standard CycloneDX format; only when the product's
+workflow asks for it: [when](docs/outputs.md#11-when-an-sbom-is-produced)), and a list of
 **open topics**: the findings a machine cannot settle — a package that declares no licence, a
 declared licence that is not permissive, or a licence found in a package's files that the package
 does not declare ([which and why](docs/topics.md)). A person closes each topic with a written
@@ -49,6 +50,8 @@ build is Legattice's first user and where most examples in these docs come from.
 - **Deep scan and notices (the full setup):** [section 2](#2-concepts-and-setup), from 2.1 to 2.5 in
   order; then [docs/scan.md](docs/scan.md) (how a scan runs), and when the first scan lists open
   topics, [docs/topics.md](docs/topics.md) and [docs/ledger.md](docs/ledger.md).
+- **Where the outputs are, and how they get into my repository** (notices, SBOM, the pull request
+  after a scan, with Lattice as the example): [docs/outputs.md](docs/outputs.md).
 - **The big picture** (what depends on what): [docs/requirements.md](docs/requirements.md), sections
   1 to 3. For an AI agent working in a product that uses Legattice: [docs/agents.md](docs/agents.md).
 
@@ -73,7 +76,8 @@ script needs to run), to write or check its third-party notices:
 - **Writes:** `THIRD-PARTY-NOTICES.md` (the Markdown file for users) and `foss/notices.json`
   (machine-readable JSON for downstream policy checks; see [docs/notices.md](docs/notices.md#3-noticesjson)),
   at paths set in the settings file, into the job's checkout of the product. They are gone when the
-  job ends, unless the workflow commits them, opens a pull request with them, or uploads them. The
+  job ends, unless the workflow commits them, opens a pull request with them, or uploads them
+  ([how](docs/outputs.md#2-bringing-them-into-the-product)). The
   usual way: make them on your machine ([section 2.4](#24-local-on-your-machine)), commit them, and
   run the action in Continuous Integration (CI) with `check: 'true'`, which writes nothing and fails
   the build when the committed files are out of date.
@@ -88,15 +92,10 @@ of its own: `uses: blessia-blessini/legattice/.github/workflows/scan.yml@v1`. It
 and a full example: [scan.md](docs/scan.md#5-called-from-a-products-build). Versions:
 [docs/requirements.md](docs/requirements.md#versions).
 
-<!--
-==REV20261209-01==: update this status -- assume that the BL12, BL1, BL2 and BL14 will be the least done when we publish
-   Check for the rest of the BLs before you  
-==REV-END==
--->
->
->**Status:** early: version 1, with notices for Cargo and npm; more package managers and a local scan
-> are still to come
-> (backlog in [docs/requirements.md](docs/requirements.md#7-backlog--possible-improvements)). Nothing
+>**Status:** version 1.0.0, the first release, for products whose package managers are Cargo and
+> npm. Legattice scans itself on every release. Still to come: more package managers, a checked local
+> and offline use, private products, and the scan's own SBOM taking the ledger's decisions (backlog in
+> [docs/requirements.md](docs/requirements.md#7-backlog--possible-improvements)). Nothing
 > to install: a product calls Legattice. The workflow **Scan (ORT)** finds a product's package
 > managers by itself and spreads the ScanCode work over many jobs at once ([how it works](docs/scan.md)),
 > then lists the **open topics** — the findings a person must decide ([which and why](docs/topics.md)) —
@@ -105,7 +104,8 @@ and a full example: [scan.md](docs/scan.md#5-called-from-a-products-build). Vers
 > notices from its lock files and those decisions ([how](docs/notices.md)); the command `gate`, the
 > **licence gate**, fails a product's build when something it ships does not pass its policy
 > ([how](docs/notices.md#5-the-licence-gate)); the command `sbom` writes an SBOM per build target with
-> those decisions ([how](docs/notices.md#6-the-sbom)), and `audit` sorts a product's known
+> those decisions ([how](docs/notices.md#6-the-sbom)), `release-files` puts them with the notices into one
+> zip for a release ([how](docs/notices.md#61-the-release-files-everything-a-release-attaches-in-one-step)), and `audit` sorts a product's known
 > vulnerabilities by what blocks a release ([how](docs/notices.md#7-the-vulnerability-audit)).
 >
 > Legattice reports what the tools find and what people decided. It does not give legal advice;
@@ -295,7 +295,10 @@ commands to create the key and set both secrets, for PowerShell 7 and bash, are 
 
 ## 4. LICENSING
 
-Legattice is dual-licensed. Its copyright holder, Blessia Blessini, offers it under your choice of:
+Legattice is dual-licensed. Its copyright holder, Blessia Blessini, owner of blessini.com — called
+**the publisher** in this README and in [PRIVACY.md](PRIVACY.md), **the Maintainer** in the
+[Contributor Licence Agreement](CLA.md), and "Owner of blessini.com (a.k.a Blessia)" in the source
+files' copyright lines — offers it under your choice of:
 
 1. **The GNU Affero General Public License, version 3 or (at your option) any later version**
    (AGPL-3.0-or-later, see [LICENSE](LICENSE)) — free of charge, for any purpose: personal,
@@ -376,16 +379,12 @@ any modified version of Legattice. If you modify Legattice, you may extend this 
 version, but you are not obliged to do so; if you do not wish to, delete this exception statement
 from your version.
 
-The licence texts and copyright notices a report reproduces (and all outputs of Legattice
-related to this product) belong to the components they describe
-and remain under those components' licences.
-
-<!--
-==REV20261209-01==: please review and correct the corrections above. I simply want to assure a user that 
-   all produced Legattice outputs using Legattice legally (without violating the licences) will remain
-   owned by the user  
-==REV-END==
--->
+**The reports are yours.** The publisher claims no rights in the reports Legattice produces for your
+product — notices, bills of materials, topic lists, audit results and the other files it writes —
+whether you use Legattice under the AGPL or under the commercial licence, and also after a commercial
+licence has ended. What a report reproduces from the components it describes — their licence texts
+and copyright notices — stays under those components' licences, and that is the reason a report
+reproduces it.
 
 
 ### 4.3 TRADEMARKS
@@ -399,12 +398,12 @@ it as different from the original and must not present it as Legattice (for the 
 term under its section 7(c)). A private clone or fork that is not distributed and not offered to
 others over a network, and a public fork used only to propose changes to Legattice, are not affected.
 
-<!--
-==REV20261209-01==: does `distribution` include forking for the sake of keeping a used action stable 
-   because tags alone do not guarantee it ...  
-	 should this be an exception for the "copy"  
-==REV-END==
--->
+An **unmodified copy** is not a modified version: a fork kept only so that your workflows call a
+version that cannot change under them may keep the name and needs no marking, as long as nothing in it
+is changed. A public fork is still a distribution under the AGPL: keep its `LICENSE` and the headers.
+To call a fixed version without any copy, a workflow can also name a commit
+(`blessia-blessini/legattice/.github/workflows/scan.yml@<commit SHA>`): unlike a tag, a commit cannot be
+moved.
 
 ### 4.4 PRIVACY
 
@@ -412,12 +411,8 @@ Legattice runs in your own workflows or on your own machine; its publisher recei
 runs. What a run processes, where the scan's stored results (the ORT store `ort-store_<owner>_<name>`
 and other workflow artifacts) stay at rest on GitHub, which services a run talks to, and what happens
 to the data of contributors and of people who write to the publisher:
-[PRIVACY.md](PRIVACY.md#where-scan-data-stays-at-rest).
-
-<!--
-==REV20261209-01==: 1. The publisher ( is it defined if this is blessia ) 
-==REV-END==
--->
+[PRIVACY.md](PRIVACY.md#where-scan-data-stays-at-rest). The publisher is named at the start of
+section 4.
 
 ### 4.5 CONTRIBUTING
 

@@ -36,6 +36,12 @@
 //                                        "shards" = [1, 2, ...]
 //   shard    --plan F --index I --analyzer-dir D --out-dir D
 //                                        D/<manager>.json + D/runs.tsv
+//   skip-own --analyzer-dir D --managers F
+//                                        the product's own repository
+//                                        packages (uses: ./... in its
+//                                        workflows) left out of the
+//                                        scan, in place; the project
+//                                        covers their code
 //   check    --scanner-dir D --managers F
 //                                        fails on any ScanCode error,
 //                                        e.g. a file that timed out
@@ -149,6 +155,14 @@
 //                                        .cdx.json, from notices.json,
 //                                        with the ledger's decisions
 //                                        (the concluded licence).
+//   release-files --product P --out-dir D [--config F]
+//           [--targets T1,T2] [--version V] [--include F1,F2]
+//                                        what a release attaches, in one
+//                                        step: D/<name>_<version>_sbom.zip
+//                                        with every target's SBOM and the
+//                                        CycloneDX files --include names
+//                                        (SBOMs the product made itself),
+//                                        and a copy of P's notices.
 //   audit   --product P [--config F] [--npm-report F]
 //           [--cargo-report F] [--block] [--today YYYY-MM-DD]
 //                                        the vulnerability audit: the
@@ -177,7 +191,9 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
 import { ortConfigYaml, SCANCODE_OPTIONS } from './ort-config.mjs';
-import { filterAnalyzerResult, parseDryRunManagers, parseManagerList, scanErrors, scanTimings, workUnits } from './ort-result.mjs';
+import {
+    filterAnalyzerResult, parseDryRunManagers, parseManagerList, scanErrors, scanTimings, skipOwnRepositoryPackages, workUnits,
+} from './ort-result.mjs';
 import { mergeTimings, planScan, renderPlanSummary, shardRuns } from './plan.mjs';
 import { probeSizes } from './sizes.mjs';
 import {
@@ -195,6 +211,7 @@ import { EmbeddedError } from '../notices/embedded.mjs';
 import { checkNoticesData, DEFAULT_REGENERATE, gateFindings, renderGateSummary } from '../notices/gate.mjs';
 import { collect, CONFIG_FILE, outputFiles, platformLabels, platformTargets, renderOutputs, validateConfig } from '../notices/notices.mjs';
 import { sbomFiles } from '../notices/sbom.mjs';
+import { checkZipName, zipFiles } from '../notices/zip.mjs';
 import { evaluateFindings, findingLabel, parseCargoAudit, parseNpmAudit, renderAuditSummary, validateAdvisoryExceptions } from '../notices/audit.mjs';
 import { validateSystemPackages, validateSystemPackagesConfig } from '../notices/system-packages.mjs';
 import { escapeInline, renderNoticesSummary } from '../notices/render.mjs';
@@ -339,6 +356,34 @@ async function commandPlan(values, { env, log, probe }) {
     appendGitHub(env, 'GITHUB_OUTPUT', `shards=${JSON.stringify(plan.shards.map((s) => s.index))}\n`);
 }
 // commandPlan END *********************************************
+
+
+//**************************************************************
+// commandSkipOwn
+//**************************************************************
+/**
+ * Leaves the product's own repository packages out of the scan, in the
+ * analyzer results under --analyzer-dir, in place (ORT skips a package
+ * whose source origins are empty). The merge job's final scan reads
+ * these files; the plan leaves the packages out by itself (workUnits).
+ */
+function commandSkipOwn(values, { env, log }) {
+    requireOptions(values, ['analyzer-dir', 'managers']);
+    const lines = [];
+    for (const manager of readManagers(values.managers)) {
+        const file = path.join(values['analyzer-dir'], manager, 'analyzer-result.json');
+        const { result, skipped } = skipOwnRepositoryPackages(readJson(file));
+        if (!skipped.length) continue;
+        writeJson(file, result);
+        for (const id of skipped) lines.push(`- \`${id}\` (${manager})`);
+    }
+    if (!lines.length) return;
+    const summary = ['### Not scanned as packages: the product\'s own repository', '',
+        'Scanned as the project already (a workflow calling `uses: ./…`):', '', ...lines].join('\n');
+    log(summary);
+    appendGitHub(env, 'GITHUB_STEP_SUMMARY', summary + '\n');
+}
+// commandSkipOwn END ******************************************
 
 
 //**************************************************************
@@ -985,16 +1030,16 @@ function commandGate(values, { env, log }) {
 
 
 //**************************************************************
-// commandSbom
+// sbomInputs
 //**************************************************************
 /**
- * The product's SBOMs (docs/notices.md, 6): one CycloneDX file per target
- * of the settings (--targets: only these triples), from notices.json, with
- * the ledger's decisions. Name and version: the npm manifest's, else the
- * settings' product name; --version overrides the version.
+ * What the sbom and release-files commands both start from: the product,
+ * its targets (--targets: only these triples) and its SBOM files, from
+ * notices.json with the ledger's decisions. Name and version: the npm
+ * manifest's, else the settings' product name; --version overrides the
+ * version.
  */
-function commandSbom(values, { log }) {
-    requireOptions(values, ['out-dir']);
+function sbomInputs(values) {
     const { root, config } = readSettings(values);
     const dataPath = path.resolve(root, config.output.data);
     if (!fs.existsSync(dataPath)) throw new UsageError(`${dataPath} not found: make the notices first (docs/notices.md, 1)`);
@@ -1015,14 +1060,83 @@ function commandSbom(values, { log }) {
         targets = targets.filter((t) => wanted.includes(t.triple));
     }
     const product = { name: manifest.name ?? config.product.name, version, licence: config.product.licence ?? null };
+    const files = sbomFiles({ product, targets, components: data.components, policyFile: config.policy ?? null });
+    return { root, config, product, files };
+}
+// sbomInputs END **********************************************
+
+
+//**************************************************************
+// commandSbom
+//**************************************************************
+/** The product's SBOMs (docs/notices.md, 6): one CycloneDX file per target. */
+function commandSbom(values, { log }) {
+    requireOptions(values, ['out-dir']);
+    const { files } = sbomInputs(values);
     const outDir = path.resolve(values['out-dir']);
     fs.mkdirSync(outDir, { recursive: true });
-    for (const [name, text, count] of sbomFiles({ product, targets, components: data.components, policyFile: config.policy ?? null })) {
+    for (const [name, text, count] of files) {
         fs.writeFileSync(path.join(outDir, name), text);
         log(`sbom: ${name} (${count} components)`);
     }
 }
 // commandSbom END *********************************************
+
+
+//**************************************************************
+// commandReleaseFiles
+//**************************************************************
+/**
+ * What a release attaches, in one step (docs/notices.md, 6.1): into
+ * --out-dir, <name>_<version>_sbom.zip with every target's SBOM and
+ * the CycloneDX files --include names (SBOMs the product made itself,
+ * such as one of a bundle's system packages), and a copy of the
+ * product's notices. Refuses an included file that is not a CycloneDX
+ * JSON document, and two files of the same name.
+ */
+function commandReleaseFiles(values, { log }) {
+    requireOptions(values, ['out-dir']);
+    const { root, config, product, files } = sbomInputs(values);
+    const notices = path.resolve(root, config.output.notices);
+    if (!fs.existsSync(notices)) throw new UsageError(`${notices} not found: make the notices first (docs/notices.md, 1)`);
+    const entries = files.map(([name, text]) => [name, text]);
+    const included = values.include === undefined ? [] : values.include.split(',').map((f) => f.trim()).filter(Boolean);
+    if (values.include !== undefined && included.length === 0) throw new UsageError('--include: no file given');
+    for (const file of included) {
+        const full = path.resolve(file);
+        if (!fs.existsSync(full)) throw new UsageError(`--include: ${full} not found`);
+        const text = fs.readFileSync(full, 'utf8');
+        let bom;
+        try {
+            bom = JSON.parse(text);
+        } catch (e) {
+            throw new UsageError(`--include: ${full} is not JSON (${e.message})`);
+        }
+        if (bom?.bomFormat !== 'CycloneDX') throw new UsageError(`--include: ${full} is not a CycloneDX document ("bomFormat": "CycloneDX")`);
+        entries.push([path.basename(full), text]);
+    }
+    const names = entries.map(([name]) => name);
+    const twice = names.find((n, i) => names.indexOf(n) !== i);
+    if (twice) throw new UsageError(`two release files named ${twice}: rename the one given with --include`);
+    entries.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+
+    // Everything checked and the zip built before anything is written.
+    const zipName = `${product.name}_${product.version}_sbom.zip`;
+    let zip;
+    try {
+        checkZipName(zipName);
+        zip = zipFiles(entries);
+    } catch (e) {
+        throw new UsageError(e.message);
+    }
+    const outDir = path.resolve(values['out-dir']);
+    fs.mkdirSync(outDir, { recursive: true });
+    fs.writeFileSync(path.join(outDir, zipName), zip);
+    log(`release-files: ${zipName} (${entries.length} SBOMs: ${entries.map(([name]) => name).join(', ')})`);
+    fs.copyFileSync(notices, path.join(outDir, path.basename(notices)));
+    log(`release-files: ${path.basename(notices)}`);
+}
+// commandReleaseFiles END *************************************
 
 
 //**************************************************************
@@ -1188,6 +1302,7 @@ const OPTIONS = {
     'npm-report': { type: 'string' },
     'cargo-report': { type: 'string' },
     scanned: { type: 'string' },
+    include: { type: 'string' },
 };
 
 
@@ -1227,6 +1342,7 @@ export async function main(argv, {
         case 'managers': return commandManagers(values, log);
         case 'plan': return commandPlan(values, { env, log, probe });
         case 'shard': return commandShard(values, log);
+        case 'skip-own': return commandSkipOwn(values, { env, log });
         case 'check': return commandCheck(values, log);
         case 'timings': return commandTimings(values, { env, log, today });
         case 'topics': return commandTopics(values, { env, log, today });
@@ -1238,6 +1354,7 @@ export async function main(argv, {
         case 'notices': return commandNotices(values, { env, log, today, cargoMetadata });
         case 'gate': return commandGate(values, { env, log });
         case 'sbom': return commandSbom(values, { log });
+        case 'release-files': return commandReleaseFiles(values, { log });
         case 'audit': return commandAudit(values, { env, log, today });
         case 'compare-additions': return commandCompareAdditions(values, { env, log });
         default: throw new UsageError(`unknown command: ${command ?? '(none)'} -- see the head of ${path.basename(fileURLToPath(import.meta.url))}`);
