@@ -167,16 +167,30 @@
 //           [--cargo-report F] [--block] [--today YYYY-MM-DD]
 //                                        the vulnerability audit: the
 //                                        reports of npm audit --json and
-//                                        cargo audit --json (the product
-//                                        runs the tools) against P's
+//                                        cargo audit --json against P's
 //                                        notices.json and its dated
-//                                        exceptions; reports only, unless
+//                                        exceptions. Without a report
+//                                        option Legattice runs the tools
+//                                        itself, on the lock files of P's
+//                                        settings. Reports only, unless
 //                                        --block (a release).
 //   compare-additions --product P --scanned F [--config F]
 //                                        whether a scan's notice-additions
 //                                        .json F says what P's committed
 //                                        one says, by content; GitHub
 //                                        output "changed" (true | false).
+//   appimage --product P --appimage F --unpacked D --target L
+//           --out-dir O [--config F] [--version V]
+//                                        on the Ubuntu machine that built
+//                                        the Linux AppImage F (unpacked in
+//                                        D) for target label L: checks it
+//                                        against P's system packages, the
+//                                        "own" and "generated" globs of
+//                                        their list and the bundler parts
+//                                        of its extra components; writes
+//                                        O/<name>-<L>-appimage.cdx.json
+//                                        (exact package versions), then
+//                                        fails on any problem.
 //
 // Analyzer and scanner results are D/<manager>/analyzer-result.json
 // and D/<manager>/scan-result.json, as `ort ... -o D/<manager>`
@@ -210,9 +224,11 @@ import { renderTopics } from '../ledger/report.mjs';
 import { EmbeddedError } from '../notices/embedded.mjs';
 import { checkNoticesData, DEFAULT_REGENERATE, gateFindings, renderGateSummary } from '../notices/gate.mjs';
 import { collect, CONFIG_FILE, outputFiles, platformLabels, platformTargets, renderOutputs, validateConfig } from '../notices/notices.mjs';
-import { sbomFiles } from '../notices/sbom.mjs';
+import { buildSbom, sbomFiles } from '../notices/sbom.mjs';
 import { checkZipName, zipFiles } from '../notices/zip.mjs';
-import { evaluateFindings, findingLabel, parseCargoAudit, parseNpmAudit, renderAuditSummary, validateAdvisoryExceptions } from '../notices/audit.mjs';
+import { AUDIT_ECOSYSTEMS, evaluateFindings, findingLabel, parseCargoAudit, parseNpmAudit, renderAuditSummary, validateAdvisoryExceptions } from '../notices/audit.mjs';
+import { auditTools, runAuditTools } from '../notices/audit-tools.mjs';
+import { bundlerParts, debianArch, inventoryAppImage, readRuntimeCommit, validateBundleFiles } from '../notices/appimage.mjs';
 import { validateSystemPackages, validateSystemPackagesConfig } from '../notices/system-packages.mjs';
 import { escapeInline, renderNoticesSummary } from '../notices/render.mjs';
 import { additionsDifference, loadAdditions } from '../notices/apply-additions.mjs';
@@ -872,6 +888,38 @@ function readSettings(values) {
 
 
 //**************************************************************
+// noticesDataOf
+//**************************************************************
+/** The product's notices.json, checked; a usage error when it is missing or malformed. */
+function noticesDataOf(root, config) {
+    const dataPath = path.resolve(root, config.output.data);
+    if (!fs.existsSync(dataPath)) throw new UsageError(`${dataPath} not found: make the notices first (docs/notices.md, 1)`);
+    try {
+        return checkNoticesData(readJson(dataPath), config.output.data);
+    } catch (e) {
+        throw new UsageError(e.message);
+    }
+}
+// noticesDataOf END *******************************************
+
+
+//**************************************************************
+// productOf
+//**************************************************************
+/**
+ * The product an SBOM describes. Name and version: the npm manifest's,
+ * else the settings' product name; --version overrides the version.
+ */
+function productOf(root, config, values) {
+    const manifest = config.npm ? readJson(path.resolve(root, config.npm.manifest)) : {};
+    const version = values.version ?? manifest.version;
+    if (typeof version !== 'string' || !version) throw new UsageError('no product version: give --version (or "version" in the npm manifest)');
+    return { name: manifest.name ?? config.product.name, version, licence: config.product.licence ?? null };
+}
+// productOf END ***********************************************
+
+
+//**************************************************************
 // commandNotices
 //**************************************************************
 /**
@@ -986,13 +1034,10 @@ async function makeNotices(values, { log, say, today, cargoMetadata }) {
 function commandGate(values, { env, log }) {
     const { root, config } = readSettings(values);
     const dataFile = config.output.data;
-    const dataPath = path.resolve(root, dataFile);
-    if (!fs.existsSync(dataPath)) throw new UsageError(`${dataPath} not found: make the notices first (docs/notices.md, 1)`);
-    let data;
+    const data = noticesDataOf(root, config);
     let listed = null;
     let listFile = null;
     try {
-        data = checkNoticesData(readJson(dataPath), dataFile);
         if (config.systemPackages) {
             const settings = validateSystemPackagesConfig(config.systemPackages, platformLabels(config));
             listFile = settings.list;
@@ -1035,23 +1080,12 @@ function commandGate(values, { env, log }) {
 /**
  * What the sbom and release-files commands both start from: the product,
  * its targets (--targets: only these triples) and its SBOM files, from
- * notices.json with the ledger's decisions. Name and version: the npm
- * manifest's, else the settings' product name; --version overrides the
- * version.
+ * notices.json with the ledger's decisions (productOf names it).
  */
 function sbomInputs(values) {
     const { root, config } = readSettings(values);
-    const dataPath = path.resolve(root, config.output.data);
-    if (!fs.existsSync(dataPath)) throw new UsageError(`${dataPath} not found: make the notices first (docs/notices.md, 1)`);
-    let data;
-    try {
-        data = checkNoticesData(readJson(dataPath), config.output.data);
-    } catch (e) {
-        throw new UsageError(e.message);
-    }
-    const manifest = config.npm ? readJson(path.resolve(root, config.npm.manifest)) : {};
-    const version = values.version ?? manifest.version;
-    if (typeof version !== 'string' || !version) throw new UsageError('no product version: give --version (or "version" in the npm manifest)');
+    const data = noticesDataOf(root, config);
+    const product = productOf(root, config, values);
     let targets = platformTargets(config);
     if (values.targets !== undefined) {
         const wanted = values.targets.split(',').map((t) => t.trim()).filter(Boolean);
@@ -1059,7 +1093,6 @@ function sbomInputs(values) {
         if (!wanted.length || unknown.length) throw new UsageError(`--targets: unknown target(s) ${unknown.join(', ') || '(none given)'}; the settings' are ${targets.map((t) => t.triple).join(', ')}`);
         targets = targets.filter((t) => wanted.includes(t.triple));
     }
-    const product = { name: manifest.name ?? config.product.name, version, licence: config.product.licence ?? null };
     const files = sbomFiles({ product, targets, components: data.components, policyFile: config.policy ?? null });
     return { root, config, product, files };
 }
@@ -1144,51 +1177,68 @@ function commandReleaseFiles(values, { log }) {
 //**************************************************************
 /**
  * The vulnerability audit (docs/notices.md, 7): the reports of `npm audit
- * --json` and `cargo audit --json`, which the product ran, sorted against
- * notices.json and the settings' "advisoryExceptions". Only reports, unless
- * --block (a release): then a vulnerable shipped component without a valid
- * exception fails, and so does a report that is missing or unreadable.
+ * --json` and `cargo audit --json` sorted against notices.json and the
+ * settings' "advisoryExceptions". Without --npm-report and --cargo-report
+ * Legattice runs the tools itself (audit-tools.mjs); with either, it reads
+ * the reports given. Only reports, unless --block (a release): then a
+ * vulnerable shipped component without a valid exception fails, and so does
+ * a report that is missing or unreadable.
  */
-function commandAudit(values, { env, log, today }) {
+async function commandAudit(values, { env, log, today, auditExec }) {
     const { root, config } = readSettings(values);
-    const dataPath = path.resolve(root, config.output.data);
-    if (!fs.existsSync(dataPath)) throw new UsageError(`${dataPath} not found: make the notices first (docs/notices.md, 1)`);
+    const data = noticesDataOf(root, config);
     const block = values.block === true;
     const day = values.today ?? today;
     if (!isDate(day)) throw new UsageError(`--today must be YYYY-MM-DD, not ${day}`);
-    let data;
     let exceptions = [];
     const exceptionsFile = config.advisoryExceptions ?? null;
     try {
-        data = checkNoticesData(readJson(dataPath), config.output.data);
         if (exceptionsFile) exceptions = validateAdvisoryExceptions(readJson(path.resolve(root, exceptionsFile)), exceptionsFile);
     } catch (e) {
         throw new UsageError(e.message);
     }
 
-    // One report per package manager of the settings; each read on its own,
-    // so one unreadable report still leaves the other audited.
+    // One report per package manager of the settings (cargo: per lock file);
+    // each read on its own, so one unreadable report still leaves the others audited.
     const findings = [];
     const errors = [];
-    const reports = [
-        ['npm', 'npm-report', (report) => parseNpmAudit(report, readJson(path.resolve(root, config.npm.lockfile)))],
-        ['cargo', 'cargo-report', parseCargoAudit],
-    ].filter(([ecosystem]) => config[ecosystem]);
-    for (const [ecosystem, option, parse] of reports) {
-        const file = values[option];
-        if (file === undefined) {
-            errors.push(`${ecosystem} audit: no report given (--${option})`);
-            continue;
+    const parsers = {
+        npm: (report) => parseNpmAudit(report, readJson(path.resolve(root, config.npm.lockfile))),
+        cargo: parseCargoAudit,
+    };
+    const reports = [];
+    if (values['npm-report'] === undefined && values['cargo-report'] === undefined) {
+        const { tools, errors: missing } = auditTools(config, root);
+        const ran = await runAuditTools(tools, auditExec);
+        errors.push(...missing, ...ran.errors);
+        reports.push(...ran.reports);
+    } else {
+        for (const ecosystem of AUDIT_ECOSYSTEMS.filter((e) => config[e])) {
+            const option = `${ecosystem}-report`;
+            const file = values[option];
+            if (file === undefined) {
+                errors.push(`${ecosystem} audit: no report given (--${option})`);
+                continue;
+            }
+            let text = '';
+            try {
+                text = fs.readFileSync(path.resolve(file), 'utf8');
+            } catch {
+                // An unreadable file is reported below, as one without a JSON report.
+            }
+            reports.push({ ecosystem, label: `${ecosystem} audit: ${file}`, text });
         }
+    }
+    for (const { ecosystem, label, text } of reports) {
         let report;
         try {
-            report = JSON.parse(fs.readFileSync(path.resolve(file), 'utf8'));
+            report = JSON.parse(text);
         } catch {
-            errors.push(`${ecosystem} audit: ${file} holds no JSON report (did the tool run?)`);
+            errors.push(`${label} holds no JSON report (did the tool run?)`);
             continue;
         }
         try {
-            findings.push(...parse(report));
+            findings.push(...parsers[ecosystem](report));
         } catch (e) {
             errors.push(e.message);
         }
@@ -1212,6 +1262,67 @@ function commandAudit(values, { env, log, today }) {
     }
 }
 // commandAudit END ********************************************
+
+
+//**************************************************************
+// commandAppImage
+//**************************************************************
+/**
+ * The check of a built Linux AppImage (docs/notices.md, 8), on the Ubuntu
+ * machine that built it: against the settings' system packages, the "own"
+ * and "generated" globs of their list, and the bundler parts of the extra
+ * components. Writes <name>-<label>-appimage.cdx.json (the exact package
+ * versions) into --out-dir, also when the check fails, then fails on any
+ * problem. `probes` replaces dpkg in tests ({owners, versions}).
+ */
+function commandAppImage(values, { log, probes }) {
+    requireOptions(values, ['appimage', 'unpacked', 'target', 'out-dir']);
+    const { root, config } = readSettings(values);
+    if (!config.systemPackages) throw new UsageError('the settings name no "systemPackages" (docs/notices.md, 2.4): nothing to check an AppImage against');
+    if (!config.extraComponents) throw new UsageError('the settings name no "extraComponents" with the AppImage\'s bundler parts (docs/notices.md, 8)');
+    const data = noticesDataOf(root, config);
+    const product = productOf(root, config, values);
+    const label = values.target;
+    const target = platformTargets(config).find((t) => t.label === label);
+    if (!target) throw new UsageError(`--target: unknown label ${label}; the settings' are ${platformLabels(config).join(', ')}`);
+    const arch = debianArch(target.triple);
+    if (!arch) throw new UsageError(`--target ${label}: no AppImage is built for ${target.triple ?? 'it'} (Linux on x86_64 or aarch64)`);
+    let settings;
+    let list;
+    let globs;
+    let bundler;
+    let runtimeCommit;
+    try {
+        settings = validateSystemPackagesConfig(config.systemPackages, platformLabels(config));
+        const parsed = readJson(path.resolve(root, settings.list));
+        list = validateSystemPackages(parsed, settings);
+        globs = validateBundleFiles(parsed, settings.list);
+        bundler = bundlerParts(readJson(path.resolve(root, config.extraComponents)).components, config.extraComponents);
+        runtimeCommit = readRuntimeCommit(path.resolve(values.appimage));
+    } catch (e) {
+        throw new UsageError(e.message);
+    }
+    if (!settings.platforms.includes(label)) throw new UsageError(`--target ${label}: not a platform of the system packages (${settings.platforms.join(', ')})`);
+
+    const evaluations = new Map((data.systemPackages ?? []).map((p) => [p.name, p.evaluation]));
+    const files = { list: settings.list, extra: config.extraComponents, data: config.output.data };
+    const { problems, warnings, components } = inventoryAppImage({
+        root: path.resolve(values.unpacked), label, arch, list, globs, bundler, runtimeCommit, evaluations, files, ...probes,
+    });
+    const count = components.reduce((n, c) => n + c.files.length, 0);
+    log(`appimage: ${components.length} packages, ${count} of their files in the ${label} AppImage; runtime type2-runtime ${runtimeCommit ?? 'unknown'}`);
+    for (const w of warnings) log(annotation('warning', 'AppImage check', w));
+    for (const p of problems) log(annotation('error', 'AppImage check', p));
+
+    const bom = buildSbom({ product, target, components, policyFile: config.policy ?? null });
+    const outDir = path.resolve(values['out-dir']);
+    fs.mkdirSync(outDir, { recursive: true });
+    const name = `${product.name}-${label}-appimage.cdx.json`;
+    fs.writeFileSync(path.join(outDir, name), JSON.stringify(bom, null, 2) + '\n');
+    log(`appimage: ${name} (${components.length} components)`);
+    if (problems.length) throw new BlockedError(`appimage: ${problems.length} problem(s); fix ${settings.list} or the build`);
+}
+// commandAppImage END *****************************************
 
 
 //**************************************************************
@@ -1303,6 +1414,9 @@ const OPTIONS = {
     'cargo-report': { type: 'string' },
     scanned: { type: 'string' },
     include: { type: 'string' },
+    appimage: { type: 'string' },
+    unpacked: { type: 'string' },
+    target: { type: 'string' },
 };
 
 
@@ -1314,8 +1428,9 @@ const OPTIONS = {
  * log, the size probe, today's date, the clock and the GitHub API
  * (`github`: route -> JSON; null: the real one, see githubApi), the
  * artifact download (`download`, ghDownload) and where this Legattice
- * clone is (`legatticeDir`, for findLedger), and `cargo metadata`
- * (`cargoMetadata`, for notices).
+ * clone is (`legatticeDir`, for findLedger), `cargo metadata`
+ * (`cargoMetadata`, for notices), the audit tools' execFile
+ * (`auditExec`, for audit) and dpkg (`appImageProbes`, for appimage).
  */
 export async function main(argv, {
     env = process.env,
@@ -1327,6 +1442,8 @@ export async function main(argv, {
     download = ghDownload,
     legatticeDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..'),
     cargoMetadata = undefined,
+    auditExec = undefined,
+    appImageProbes = {},
 } = {}) {
     let parsed;
     try {
@@ -1355,8 +1472,9 @@ export async function main(argv, {
         case 'gate': return commandGate(values, { env, log });
         case 'sbom': return commandSbom(values, { log });
         case 'release-files': return commandReleaseFiles(values, { log });
-        case 'audit': return commandAudit(values, { env, log, today });
+        case 'audit': return commandAudit(values, { env, log, today, auditExec });
         case 'compare-additions': return commandCompareAdditions(values, { env, log });
+        case 'appimage': return commandAppImage(values, { log, probes: appImageProbes });
         default: throw new UsageError(`unknown command: ${command ?? '(none)'} -- see the head of ${path.basename(fileURLToPath(import.meta.url))}`);
     }
 }

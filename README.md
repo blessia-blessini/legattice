@@ -105,8 +105,9 @@ and a full example: [scan.md](docs/scan.md#5-called-from-a-products-build). Vers
 > **licence gate**, fails a product's build when something it ships does not pass its policy
 > ([how](docs/notices.md#5-the-licence-gate)); the command `sbom` writes an SBOM per build target with
 > those decisions ([how](docs/notices.md#6-the-sbom)), `release-files` puts them with the notices into one
-> zip for a release ([how](docs/notices.md#61-the-release-files-everything-a-release-attaches-in-one-step)), and `audit` sorts a product's known
-> vulnerabilities by what blocks a release ([how](docs/notices.md#7-the-vulnerability-audit)).
+> zip for a release ([how](docs/notices.md#61-the-release-files-everything-a-release-attaches-in-one-step)), `audit` runs the audit tools and sorts a product's known
+> vulnerabilities by what blocks a release ([how](docs/notices.md#7-the-vulnerability-audit)), and `appimage` checks a built
+> Linux AppImage against the system packages the product reviewed ([how](docs/notices.md#8-the-check-of-a-built-linux-appimage)).
 >
 > Legattice reports what the tools find and what people decided. It does not give legal advice;
 > licence decisions stay with a qualified person.

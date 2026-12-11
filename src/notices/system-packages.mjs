@@ -106,6 +106,9 @@ export function validateSystemPackages(parsed, settings) {
         if (!(isText(p.package) && PACKAGE_NAME_RE.test(p.package))) fail(`${at}: "package" must be a package name`);
         for (const key of ['source', 'license']) if (!isText(p[key])) fail(`${at}: "${key}" is required`);
         if (p.note !== undefined && typeof p.note !== 'string') fail(`${at}: "note" must be text`);
+        if (p.copyrightSha256 !== undefined && !(typeof p.copyrightSha256 === 'string' && /^[0-9a-f]{64}$/.test(p.copyrightSha256))) {
+            fail(`${at}: "copyrightSha256" must be a SHA-256 in hex`);
+        }
         if (p.platforms !== undefined) {
             if (!Array.isArray(p.platforms) || !p.platforms.length || !p.platforms.every((l) => settings.platforms.includes(l))) {
                 fail(`${at}: "platforms" must list labels from ${settings.platforms.join(', ')}`);
