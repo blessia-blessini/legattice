@@ -142,7 +142,7 @@ the scan leaves `ort.yml` out and calls the scan workflow with input `repository
 | Way | What it does | Runs where | The call |
 | :--- | :--- | :--- | :--- |
 | **Notices action** | writes or checks the product's third-party notices | a step in one of the product's jobs | `uses: blessia-blessini/legattice@v1` |
-| **Commands, local** | the same `notices` and `gate` commands, plus `drafts` and `fill-drafts`, which put a scan's open topics into your ledger clone as files to decide | PowerShell 7 or bash on your machine, in the product's folder, with Legattice cloned beside it ([2.4](#24-local-on-your-machine)) | `node ../legattice/src/scan/cli.mjs notices --product .` (similar but *local*) |
+| **Commands, local** | the same `notices` and `gate` commands, plus `drafts` and `fill-drafts`, which put a scan's open topics into your ledger clone as files to decide | PowerShell 7 or bash on your machine, in the product's folder, with Legattice cloned beside it ([2.4](#24-local-on-your-machine)) | `node ../legattice/src/scan/cli.mjs notices --product .` (the action's `notices`, run locally) |
 | **Scan (ORT)** (reusable workflow) | ORT and ScanCode over the product, the open topics, checked against the ledger | a job of its own in the product's workflow, spread over many GitHub jobs | `uses: blessia-blessini/legattice/.github/workflows/scan.yml@v1` |
 
 A workflow or action call always names a version tag (`@v1`), never `@main`
@@ -184,6 +184,8 @@ values filled in (section 2.5) — prints them for the parent folder (`node lega
   Offline for npm once `node_modules` is installed. For Cargo it runs `cargo metadata`, which may still
   reach the network today; to keep it offline set `CARGO_NET_OFFLINE` to `true` (bash: `export CARGO_NET_OFFLINE=true`,
   PowerShell 7: `$env:CARGO_NET_OFFLINE = 'true'`).
+- `node ../legattice/src/scan/cli.mjs gate --product .` — the licence gate over the notices just written: it fails
+  on a component the policy does not allow ([notices.md, 5](docs/notices.md#5-the-licence-gate)).
 - `node ../legattice/src/scan/cli.mjs drafts --run <run id> --repository <owner>/<product repository>`
   — downloads a scan run's open topics into your ledger clone, one file per topic to decide (needs
   `gh`, logged in, and the network). `--repository` is the repository the scan ran in: the product's.
