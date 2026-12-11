@@ -50,6 +50,8 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { globToRegExp } from '../topics/places.mjs';
+
 /** Debian architecture of a target, by the CPU part of its triple; an AppImage exists for these only. */
 export const DEBIAN_ARCHES = Object.freeze({ x86_64: 'amd64', aarch64: 'arm64' });
 /** The distribution the AppImage is built on: its package URLs and source archive. */
@@ -115,36 +117,6 @@ export function validateBundleFiles(parsed, listFile) {
     return out;
 }
 // validateBundleFiles END *************************************
-
-
-//**************************************************************
-// globToRegExp
-//**************************************************************
-/**
- * A path glob as a regular expression over a whole relative path:
- * `*` matches within one segment, `**` across segments (`a/**` everything
- * below a, `a/**\/b` b at any depth below a); everything else is literal.
- * @param {string} glob
- * @returns {RegExp}
- */
-export function globToRegExp(glob) {
-    let re = '';
-    for (let i = 0; i < glob.length; i++) {
-        if (glob[i] !== '*') {
-            re += glob[i].replace(/[.+?^${}()|[\]\\]/g, '\\$&');
-        } else if (glob[i + 1] !== '*') {
-            re += '[^/]*';
-        } else if (glob[i + 2] === '/') {
-            re += '(?:.*/)?';
-            i += 2;
-        } else {
-            re += '.*';
-            i += 1;
-        }
-    }
-    return new RegExp(`^${re}$`);
-}
-// globToRegExp END ********************************************
 
 
 //**************************************************************

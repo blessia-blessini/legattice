@@ -42,7 +42,7 @@ import { afterEach, beforeEach, describe, it } from 'node:test';
 
 import { BlockedError, main, UsageError } from '../../src/scan/cli.mjs';
 import {
-    bundlerParts, checkRuntime, classifyShippedFile, debianArch, followFileLinks, globToRegExp, inventoryAppImage,
+    bundlerParts, checkRuntime, classifyShippedFile, debianArch, followFileLinks, inventoryAppImage,
     listCopyrightFolders, listShippedFiles, parseDpkgSearch, readRuntimeCommit, referencedLicenceTexts, resolveOwners,
     runDpkgTool, validateBundleFiles,
 } from '../../src/notices/appimage.mjs';
@@ -275,19 +275,6 @@ describe('followFileLinks (symlinks need a POSIX file system)', { skip: process.
 });
 
 describe('path globs', () => {
-    it('matches * within a segment and ** across segments', () => {
-        assert.equal(globToRegExp('usr/share/icons/hicolor/*/apps/demo.png').test('usr/share/icons/hicolor/32x32/apps/demo.png'), true);
-        assert.equal(globToRegExp('usr/share/icons/hicolor/*/apps/demo.png').test('usr/share/icons/hicolor/a/b/apps/demo.png'), false);
-        assert.equal(globToRegExp('usr/lib/demo/**').test('usr/lib/demo/sub/THIRD-PARTY-NOTICES.md'), true);
-        assert.equal(globToRegExp('usr/lib/**/*.cache').test('usr/lib/gio/modules/giomodule.cache'), true);
-        assert.equal(globToRegExp('usr/lib/**/*.cache').test('usr/lib/x.cache'), true);
-    });
-
-    it('takes everything else literally', () => {
-        assert.equal(globToRegExp('AppRun').test('AppRun.wrapped'), false);
-        assert.equal(globToRegExp('a.b').test('axb'), false);
-    });
-
     it('requires non-empty lists of relative globs', () => {
         assert.throws(() => validateBundleFiles({ own: [], generated: ['x'] }, FILES.list), /foss\/system\.json: "own" must be a non-empty list/);
         assert.throws(() => validateBundleFiles({ own: ['x'], generated: ['/abs'] }, FILES.list), /"generated"/);
@@ -544,5 +531,21 @@ describe('appimage command', () => {
         await assert.rejects(appimage('mars'), (e) => e instanceof UsageError && /unknown label mars/.test(e.message));
         write('foss/notices-config.json', { format: 1, product: { name: 'demo' }, extraComponents: FILES.extra });
         await assert.rejects(appimage('linux-x64'), /settings name no "systemPackages"/);
+    });
+
+    it('refuses a missing unpacked folder, an extra-components file without components, and an unreadable npm manifest', async () => {
+        fs.rmSync(app, { recursive: true, force: true });
+        await assert.rejects(appimage('linux-x64'), (e) => e instanceof UsageError && /is not a folder: give the unpacked AppImage folder \(--unpacked\)/.test(e.message));
+        makeAppRoot(app);
+        fs.writeFileSync(path.join(product, FILES.extra), 'null');
+        await assert.rejects(appimage('linux-x64'), UsageError);
+        write(FILES.extra, { components: [] });
+        write('foss/notices-config.json', {
+            format: 1, product: { name: 'demo' }, npm: { manifest: 'package.json', lockfile: 'package-lock.json' },
+            cargo: { manifests: ['Cargo.toml'], targets: [{ triple: 'x86_64-unknown-linux-gnu', label: 'linux-x64' }] },
+            extraComponents: FILES.extra,
+            systemPackages: { list: FILES.list, heading: 'Linux AppImage system libraries', platforms: ['linux-x64'] },
+        });
+        await assert.rejects(appimage('linux-x64'), (e) => e instanceof UsageError && /^npm manifest: /.test(e.message));
     });
 });

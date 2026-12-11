@@ -62,9 +62,12 @@ const NPM_AUDIT = 'npm audit --json --package-lock-only';
 export function findCargoLock(root, manifest) {
     const top = path.resolve(root);
     for (let dir = path.dirname(path.resolve(top, manifest)); ; dir = path.dirname(dir)) {
+        // Never look outside the root, not even a sibling whose name starts like it.
+        const rel = path.relative(top, dir);
+        if (rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) return null;
         const lock = path.join(dir, 'Cargo.lock');
         if (fs.existsSync(lock)) return path.relative(top, lock).split(path.sep).join('/');
-        if (dir === top || path.dirname(dir) === dir || !dir.startsWith(top)) return null;
+        if (dir === top) return null;
     }
 }
 // findCargoLock END *******************************************

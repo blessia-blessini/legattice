@@ -85,6 +85,16 @@ describe('globToRegExp and excludedPaths', () => {
         assert.ok(globToRegExp('file?.txt').test('file1.txt'));
     });
 
+    it('matches the file lists of the AppImage check', () => {
+        assert.ok(globToRegExp('usr/share/icons/hicolor/*/apps/demo.png').test('usr/share/icons/hicolor/32x32/apps/demo.png'));
+        assert.ok(!globToRegExp('usr/share/icons/hicolor/*/apps/demo.png').test('usr/share/icons/hicolor/a/b/apps/demo.png'));
+        assert.ok(globToRegExp('usr/lib/demo/**').test('usr/lib/demo/sub/THIRD-PARTY-NOTICES.md'));
+        assert.ok(globToRegExp('usr/lib/**/*.cache').test('usr/lib/gio/modules/giomodule.cache'));
+        assert.ok(globToRegExp('usr/lib/**/*.cache').test('usr/lib/x.cache'));
+        assert.ok(!globToRegExp('AppRun').test('AppRun.wrapped'));
+        assert.ok(!globToRegExp('a.b').test('axb'));
+    });
+
     it('applies ORT repository excludes', () => {
         const isExcluded = excludedPaths({ paths: [{ pattern: 'docs/**' }, { pattern: 'THIRD-PARTY-NOTICES.md' }] });
         assert.ok(isExcluded('docs/a/b.md'));

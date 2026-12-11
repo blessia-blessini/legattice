@@ -256,9 +256,9 @@ class StaleError extends BlockedError {
 const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
 
 /** --ledger must name an existing folder, not a file. */
-function requireFolder(ledgerDir) {
-    if (!fs.statSync(ledgerDir, { throwIfNoEntry: false })?.isDirectory()) {
-        throw new UsageError(`${ledgerDir} is not a folder: give the ledger folder`);
+function requireFolder(dir, what = 'the ledger folder') {
+    if (!fs.statSync(dir, { throwIfNoEntry: false })?.isDirectory()) {
+        throw new UsageError(`${dir} is not a folder: give ${what}`);
     }
 }
 
@@ -911,7 +911,14 @@ function noticesDataOf(root, config) {
  * else the settings' product name; --version overrides the version.
  */
 function productOf(root, config, values) {
-    const manifest = config.npm ? readJson(path.resolve(root, config.npm.manifest)) : {};
+    let manifest = {};
+    if (config.npm) {
+        try {
+            manifest = readJson(path.resolve(root, config.npm.manifest)) ?? {};
+        } catch (e) {
+            throw new UsageError(`npm manifest: ${e.message}`);
+        }
+    }
     const version = values.version ?? manifest.version;
     if (typeof version !== 'string' || !version) throw new UsageError('no product version: give --version (or "version" in the npm manifest)');
     return { name: manifest.name ?? config.product.name, version, licence: config.product.licence ?? null };
@@ -1287,6 +1294,8 @@ function commandAppImage(values, { log, probes }) {
     if (!target) throw new UsageError(`--target: unknown label ${label}; the settings' are ${platformLabels(config).join(', ')}`);
     const arch = debianArch(target.triple);
     if (!arch) throw new UsageError(`--target ${label}: no AppImage is built for ${target.triple ?? 'it'} (Linux on x86_64 or aarch64)`);
+    const unpacked = path.resolve(values.unpacked);
+    requireFolder(unpacked, 'the unpacked AppImage folder (--unpacked)');
     let settings;
     let list;
     let globs;
@@ -1297,7 +1306,7 @@ function commandAppImage(values, { log, probes }) {
         const parsed = readJson(path.resolve(root, settings.list));
         list = validateSystemPackages(parsed, settings);
         globs = validateBundleFiles(parsed, settings.list);
-        bundler = bundlerParts(readJson(path.resolve(root, config.extraComponents)).components, config.extraComponents);
+        bundler = bundlerParts(readJson(path.resolve(root, config.extraComponents))?.components, config.extraComponents);
         runtimeCommit = readRuntimeCommit(path.resolve(values.appimage));
     } catch (e) {
         throw new UsageError(e.message);
@@ -1307,7 +1316,7 @@ function commandAppImage(values, { log, probes }) {
     const evaluations = new Map((data.systemPackages ?? []).map((p) => [p.name, p.evaluation]));
     const files = { list: settings.list, extra: config.extraComponents, data: config.output.data };
     const { problems, warnings, components } = inventoryAppImage({
-        root: path.resolve(values.unpacked), label, arch, list, globs, bundler, runtimeCommit, evaluations, files, ...probes,
+        root: unpacked, label, arch, list, globs, bundler, runtimeCommit, evaluations, files, ...probes,
     });
     const count = components.reduce((n, c) => n + c.files.length, 0);
     log(`appimage: ${components.length} packages, ${count} of their files in the ${label} AppImage; runtime type2-runtime ${runtimeCommit ?? 'unknown'}`);
@@ -1315,10 +1324,8 @@ function commandAppImage(values, { log, probes }) {
     for (const p of problems) log(annotation('error', 'AppImage check', p));
 
     const bom = buildSbom({ product, target, components, policyFile: config.policy ?? null });
-    const outDir = path.resolve(values['out-dir']);
-    fs.mkdirSync(outDir, { recursive: true });
     const name = `${product.name}-${label}-appimage.cdx.json`;
-    fs.writeFileSync(path.join(outDir, name), JSON.stringify(bom, null, 2) + '\n');
+    writeJson(path.join(path.resolve(values['out-dir']), name), bom);
     log(`appimage: ${name} (${components.length} components)`);
     if (problems.length) throw new BlockedError(`appimage: ${problems.length} problem(s); fix ${settings.list} or the build`);
 }

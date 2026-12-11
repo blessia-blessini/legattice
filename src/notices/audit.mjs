@@ -29,7 +29,8 @@
 // The vulnerability audit (audit.mjs)
 //
 // Reads the reports of `npm audit --json` and `cargo audit --json`,
-// which the product runs (Legattice runs neither tool), and sorts
+// which Legattice runs itself (audit-tools.mjs) unless the product
+// hands in reports of its own (--npm-report, --cargo-report), and sorts
 // every finding against what the product ships (notices.json) and
 // its dated exceptions (settings "advisoryExceptions"):
 //

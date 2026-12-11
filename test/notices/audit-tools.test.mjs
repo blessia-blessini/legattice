@@ -80,6 +80,16 @@ describe('auditTools', () => {
         assert.deepEqual(errors, ['cargo audit: no Cargo.lock for crate/Cargo.toml']);
         assert.equal(findCargoLock(path.join(root, 'crate'), 'Cargo.toml'), null);
     });
+
+    it('never reads a lock file outside the root, not even in a sibling named like it', () => {
+        touch('app/Cargo.toml');
+        touch('app-other/Cargo.lock');
+        touch('app-other/Cargo.toml');
+        touch('Cargo.lock');
+        const appRoot = path.join(root, 'app');
+        assert.equal(findCargoLock(appRoot, '../app-other/Cargo.toml'), null);
+        assert.equal(findCargoLock(appRoot, 'Cargo.toml'), null);
+    });
 });
 
 
