@@ -142,7 +142,7 @@ the scan leaves `ort.yml` out and calls the scan workflow with input `repository
 | Way | What it does | Runs where | The call |
 | :--- | :--- | :--- | :--- |
 | **Notices action** | writes or checks the product's third-party notices | a step in one of the product's jobs | `uses: blessia-blessini/legattice@v1` |
-| **Commands, local** | the same `notices` and `gate` commands, plus `drafts` and `fill-drafts`, which put a scan's open topics into your ledger clone as files to decide | PowerShell 7 or bash on your machine, in the product's folder, with Legattice cloned beside it ([2.4](#24-local-on-your-machine)) | `node ../legattice/src/scan/cli.mjs notices --product .` (the action's `notices`, run locally) |
+| **Commands, local** | the same `notices` command, the `gate` licence check, plus `drafts` and `fill-drafts`, which put a scan's open topics into your ledger clone as files to decide | PowerShell 7 or bash on your machine, in the product's folder, with Legattice cloned beside it ([2.4](#24-local-on-your-machine)) | `node ../legattice/src/scan/cli.mjs notices --product .` (the action's `notices`, run locally) |
 | **Scan (ORT)** (reusable workflow) | ORT and ScanCode over the product, the open topics, checked against the ledger | a job of its own in the product's workflow, spread over many GitHub jobs | `uses: blessia-blessini/legattice/.github/workflows/scan.yml@v1` |
 
 A workflow or action call always names a version tag (`@v1`), never `@main`

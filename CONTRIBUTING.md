@@ -52,7 +52,7 @@ FIX: Reopen a topic when its evidence file changes
 - how it was tested
 ```
 
-A commit an AI agent wrote code for or reviewed ends with an `Assisted-by:` trailer per agent, as the
+A commit an AI agent wrote code for or reviewed ends with an `Assisted-by:` trailer per agent family, as the
 [Code of Conduct](CODE_OF_CONDUCT.md) says (section 4).
 
 Types in use: `FEAT`, `FIX`, `DOCS`, `TEST`, `REFACTOR`, `CHORE`, `SEC`.
