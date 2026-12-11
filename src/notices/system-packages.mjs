@@ -43,11 +43,11 @@
 // "*", the only version the policy allows a wildcard for.
 //**************************************************************
 
-import fs from 'node:fs';
 import path from 'node:path';
 
 import { evaluateComponent } from './policy.mjs';
 import { escapeInline } from './render.mjs';
+import { isText, readJson } from '../shared.mjs';
 
 /** Linkages a system package may have; most are libraries loaded at run time. */
 export const SYSTEM_LINKAGES = Object.freeze(['shared-library', 'separate-program', 'linked']);
@@ -55,7 +55,6 @@ export const SYSTEM_LINKAGES = Object.freeze(['shared-library', 'separate-progra
 export const SYSTEM_ECOSYSTEM = 'debian';
 const DEFAULT_LINKAGE = 'shared-library';
 const PACKAGE_NAME_RE = /^[a-z0-9][a-z0-9.+-]+$/;
-const isText = (v) => typeof v === 'string' && v.trim() !== '';
 
 
 //**************************************************************
@@ -139,7 +138,7 @@ export function validateSystemPackages(parsed, settings) {
  */
 export function collectSystemPackages({ root, settings, labels, policy, today }) {
     const valid = validateSystemPackagesConfig(settings, labels);
-    const parsed = JSON.parse(fs.readFileSync(path.resolve(root, valid.list), 'utf8'));
+    const parsed = readJson(path.resolve(root, valid.list));
     const packages = validateSystemPackages(parsed, valid).map((item) => {
         const component = { ecosystem: SYSTEM_ECOSYSTEM, name: item.package, version: '*', license: item.license, linkage: valid.linkage, dir: null };
         return { item, component, evaluation: evaluateComponent(component, policy, today) };

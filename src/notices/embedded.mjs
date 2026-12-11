@@ -40,10 +40,11 @@
 // Pure: data in, text out, LF line ends.
 //**************************************************************
 
+import { isText } from '../shared.mjs';
+
 /** A package named in "embedded": an npm package by its package-lock.json key. */
 const LOCK_KEY_PREFIX = 'node_modules/';
 const TOPIC_RE = /^LT-[0-9a-f]{10}$/;
-const isText = (v) => typeof v === 'string' && v.trim() !== '';
 const isLines = (v) => Array.isArray(v) && v.every((l) => typeof l === 'string');
 
 /** A notices file that cannot be made: the settings name what is not shipped or not decided. */

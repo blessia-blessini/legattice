@@ -63,6 +63,7 @@ import { enrichFromManifest, inventoryFromLockfile } from './npm-inventory.mjs';
 import { COPYLEFT_TYPES, evaluateComponent, licenceTypeMap, loadPolicy, obligationNote, unusedPolicyEntries } from './policy.mjs';
 import { additionText, licenceBody, renderNotices, textKey } from './render.mjs';
 import { collectSystemPackages, renderSystemSection, systemPackagesData, validateSystemPackagesConfig } from './system-packages.mjs';
+import { isText, readJson } from '../shared.mjs';
 
 export const CONFIG_FORMAT = 1;
 export const DATA_FORMAT = 1;
@@ -75,7 +76,6 @@ const DEFAULT_OUTPUT = Object.freeze({ notices: 'THIRD-PARTY-NOTICES.md', data: 
 const CLASS_TYPES = new Set(['strong-copyleft', 'weak-copyleft', 'permissive']);
 /** A product licence of the GPL family: MPL-2.0 Exhibit B code cannot be combined with it. */
 const GPL_FAMILY_RE = /^(A?GPL|LGPL)-/i;
-const isText = (v) => typeof v === 'string' && v.trim() !== '';
 
 
 //**************************************************************
@@ -305,15 +305,14 @@ export async function collect({ root, config, additionsFile, today, cargoMetadat
         });
     }
     if (config.npm) {
-        const readJson = (rel) => JSON.parse(fs.readFileSync(at(rel), 'utf8'));
         const npmRoot = path.dirname(at(config.npm.lockfile));
-        for (const c of inventoryFromLockfile(readJson(config.npm.lockfile), readJson(config.npm.manifest), npmRoot)) {
+        for (const c of inventoryFromLockfile(readJson(at(config.npm.lockfile)), readJson(at(config.npm.manifest)), npmRoot)) {
             enrichFromManifest(c);
             for (const label of labels) mergeComponent(merged, c, label);
         }
     }
     if (config.extraComponents) {
-        const extra = JSON.parse(fs.readFileSync(at(config.extraComponents), 'utf8'));
+        const extra = readJson(at(config.extraComponents));
         for (const x of validateExtraComponents(extra, labels)) {
             const component = { ecosystem: 'other', licenseFile: null, authors: [], homepage: null, dir: null, sourceArchive: null, ...x };
             const on = x.platforms === 'all' || x.platforms === undefined ? labels : labels.filter((l) => x.platforms.includes(l));
@@ -487,7 +486,7 @@ export function renderOutputs(config, inventory, { root, additionsName }) {
     const data = noticesData(config, inventory);
     // Notices inside what the product makes (2.5), from the same data.
     const embedded = config.embedded
-        ? embeddedOutputs(config.embedded, data, JSON.parse(fs.readFileSync(path.resolve(root, config.npm.lockfile), 'utf8')))
+        ? embeddedOutputs(config.embedded, data, readJson(path.resolve(root, config.npm.lockfile)))
         : [];
     return [[config.output.notices, markdown], [config.output.data, JSON.stringify(data, null, 2) + '\n'], ...embedded];
 }

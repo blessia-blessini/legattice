@@ -51,6 +51,7 @@
 import { MAX_EVIDENCE, topicId } from '../topics/topics.mjs';
 import { SEVERITIES } from '../topics/licence-classes.mjs';
 import { isExpression } from '../topics/spdx.mjs';
+import { isText } from '../shared.mjs';
 
 export const LEDGER_FORMAT = 1;
 
@@ -87,7 +88,6 @@ export const PRIVATE_DECISION_FIELDS = Object.freeze(['rationale', 'decidedBy'])
 /** An empty decision, as a draft starts. */
 const BLANK_DECISION = Object.freeze({ outcome: '', licence: '', rationale: '', decidedBy: '', date: '', expires: null });
 
-const isText = (v) => typeof v === 'string' && v.trim() !== '';
 const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 /**

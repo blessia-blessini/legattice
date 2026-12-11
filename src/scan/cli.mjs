@@ -234,6 +234,7 @@ import { escapeInline, renderNoticesSummary } from '../notices/render.mjs';
 import { additionsDifference, loadAdditions } from '../notices/apply-additions.mjs';
 import { SEVERITIES } from '../topics/licence-classes.mjs';
 import { FORMAT, openTopics } from '../topics/topics.mjs';
+import { readJson, writeJson, writeText } from '../shared.mjs';
 
 /** Topic rows per section in the job summary; topics.md has them all. */
 const SUMMARY_TOPIC_ROWS = 25;
@@ -253,8 +254,6 @@ class StaleError extends BlockedError {
     }
 }
 
-const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
-
 /** --ledger must name an existing folder, not a file. */
 function requireFolder(dir, what = 'the ledger folder') {
     if (!fs.statSync(dir, { throwIfNoEntry: false })?.isDirectory()) {
@@ -262,12 +261,6 @@ function requireFolder(dir, what = 'the ledger folder') {
     }
 }
 
-const writeText = (file, text) => {
-    fs.mkdirSync(path.dirname(path.resolve(file)), { recursive: true });
-    fs.writeFileSync(file, text);
-};
-
-const writeJson = (file, value) => writeText(file, JSON.stringify(value, null, 2) + '\n');
 
 
 //**************************************************************
@@ -879,7 +872,7 @@ function readSettings(values) {
     const configFile = path.resolve(root, values.config ?? CONFIG_FILE);
     if (!fs.existsSync(configFile)) throw new UsageError(`${configFile} not found: the product's notices settings (docs/notices.md, "The settings file")`);
     try {
-        return { root, config: validateConfig(JSON.parse(fs.readFileSync(configFile, 'utf8'))) };
+        return { root, config: validateConfig(readJson(configFile)) };
     } catch (e) {
         throw new UsageError(`${configFile}: ${e.message}`);
     }
@@ -1019,8 +1012,7 @@ async function makeNotices(values, { log, say, today, cargoMetadata }) {
     const outDir = path.resolve(values['out-dir'] ?? root);
     for (const [rel, text] of outputs) {
         const file = path.join(outDir, rel);
-        fs.mkdirSync(path.dirname(file), { recursive: true });
-        fs.writeFileSync(file, text);
+        writeText(file, text);
         log(`notices: wrote ${file} (${Buffer.byteLength(text)} bytes)`);
     }
     return `wrote ${outputs.map(([rel]) => rel).join(' and ')} (${inventory.entries.length} components)`;
@@ -1114,9 +1106,8 @@ function commandSbom(values, { log }) {
     requireOptions(values, ['out-dir']);
     const { files } = sbomInputs(values);
     const outDir = path.resolve(values['out-dir']);
-    fs.mkdirSync(outDir, { recursive: true });
     for (const [name, text, count] of files) {
-        fs.writeFileSync(path.join(outDir, name), text);
+        writeText(path.join(outDir, name), text);
         log(`sbom: ${name} (${count} components)`);
     }
 }
@@ -1170,8 +1161,7 @@ function commandReleaseFiles(values, { log }) {
         throw new UsageError(e.message);
     }
     const outDir = path.resolve(values['out-dir']);
-    fs.mkdirSync(outDir, { recursive: true });
-    fs.writeFileSync(path.join(outDir, zipName), zip);
+    writeText(path.join(outDir, zipName), zip);
     log(`release-files: ${zipName} (${entries.length} SBOMs: ${entries.map(([name]) => name).join(', ')})`);
     fs.copyFileSync(notices, path.join(outDir, path.basename(notices)));
     log(`release-files: ${path.basename(notices)}`);
