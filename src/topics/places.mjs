@@ -97,7 +97,9 @@ export function archiveRoot(paths) {
 // globToRegExp
 //**************************************************************
 /**
- * An ORT path-exclude glob as a regular expression: "**" spans folders
+ * A path glob as a regular expression over a whole relative path — the one
+ * glob matcher of Legattice, for ORT path excludes and the file lists of the
+ * AppImage check (appimage.mjs): "**" spans folders
  * ("**\/" also matches no folder at all), "*" and "?" stay inside one.
  * Other glob syntax (braces, classes) is matched literally.
  */

@@ -17,7 +17,7 @@ source, and this summary follows it. Not planned or promised.
 | BL-9 | Private products | Open |
 | BL-10 | SPDX `WITH` parsing; `GFDL-*` as weak copyleft | Done |
 | BL-11 | `scan.yml` comment on the input defaults | Done |
-| BL-12 | Move the FOSS logic still kept in products into Legattice | Mostly done; open: Lattice's AppImage check (after 1.0.0), psuctl's `jq` comparisons, its gate and audit |
+| BL-12 | Move the FOSS logic still kept in products into Legattice | Lattice done (1.1.0: AppImage check, audit tools, no wrappers); open: psuctl's `jq` comparisons, its gate and audit |
 | BL-13 | Local and offline use, checked | Open |
 | BL-14 | Legattice scans itself | Done; its release files with release 1.0.0 |
 | BL-15 | One way to find the ledger, locally and on GitHub | Open (today only `drafts` searches) |

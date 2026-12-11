@@ -35,6 +35,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { readJson } from '../shared.mjs';
 
 
 //**************************************************************
@@ -193,7 +194,7 @@ export function enrichFromManifest(component) {
     if (!fs.existsSync(manifestPath)) {
         throw new Error(`${component.name}@${component.version}: ${manifestPath} not found; run "npm ci" first`);
     }
-    const m = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+    const m = readJson(manifestPath);
     const people = [m.author, ...(Array.isArray(m.contributors) ? m.contributors : [])].map(personName).filter(Boolean);
     component.authors = [...new Set(people)];
     component.repository = repositoryUrl(m.repository);

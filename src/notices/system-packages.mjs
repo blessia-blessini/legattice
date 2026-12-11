@@ -43,11 +43,11 @@
 // "*", the only version the policy allows a wildcard for.
 //**************************************************************
 
-import fs from 'node:fs';
 import path from 'node:path';
 
 import { evaluateComponent } from './policy.mjs';
 import { escapeInline } from './render.mjs';
+import { isText, readJson } from '../shared.mjs';
 
 /** Linkages a system package may have; most are libraries loaded at run time. */
 export const SYSTEM_LINKAGES = Object.freeze(['shared-library', 'separate-program', 'linked']);
@@ -55,7 +55,6 @@ export const SYSTEM_LINKAGES = Object.freeze(['shared-library', 'separate-progra
 export const SYSTEM_ECOSYSTEM = 'debian';
 const DEFAULT_LINKAGE = 'shared-library';
 const PACKAGE_NAME_RE = /^[a-z0-9][a-z0-9.+-]+$/;
-const isText = (v) => typeof v === 'string' && v.trim() !== '';
 
 
 //**************************************************************
@@ -106,6 +105,9 @@ export function validateSystemPackages(parsed, settings) {
         if (!(isText(p.package) && PACKAGE_NAME_RE.test(p.package))) fail(`${at}: "package" must be a package name`);
         for (const key of ['source', 'license']) if (!isText(p[key])) fail(`${at}: "${key}" is required`);
         if (p.note !== undefined && typeof p.note !== 'string') fail(`${at}: "note" must be text`);
+        if (p.copyrightSha256 !== undefined && !(typeof p.copyrightSha256 === 'string' && /^[0-9a-f]{64}$/.test(p.copyrightSha256))) {
+            fail(`${at}: "copyrightSha256" must be a SHA-256 in hex`);
+        }
         if (p.platforms !== undefined) {
             if (!Array.isArray(p.platforms) || !p.platforms.length || !p.platforms.every((l) => settings.platforms.includes(l))) {
                 fail(`${at}: "platforms" must list labels from ${settings.platforms.join(', ')}`);
@@ -136,7 +138,7 @@ export function validateSystemPackages(parsed, settings) {
  */
 export function collectSystemPackages({ root, settings, labels, policy, today }) {
     const valid = validateSystemPackagesConfig(settings, labels);
-    const parsed = JSON.parse(fs.readFileSync(path.resolve(root, valid.list), 'utf8'));
+    const parsed = readJson(path.resolve(root, valid.list));
     const packages = validateSystemPackages(parsed, valid).map((item) => {
         const component = { ecosystem: SYSTEM_ECOSYSTEM, name: item.package, version: '*', license: item.license, linkage: valid.linkage, dir: null };
         return { item, component, evaluation: evaluateComponent(component, policy, today) };

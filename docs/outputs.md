@@ -165,12 +165,13 @@ below are those, to find them there.
 | What | Where in Lattice | What happens |
 |---|---|---|
 | the scan | `buildAndTest.yml`, job `foss-scan` | `uses: …/scan.yml@v1` with `block_at`; the results artifact belongs to the build run |
-| notices, gate, SBOM, audit | `foss-compliance.yml` (called as `foss-compliance-release`), steps 135a–145 | downloads the scan's results (135a), compares the additions (135c, output `changed`), regenerates the notices from them (138a) and uploads them as the artifact `release-notices` (138b), runs the gate (140), writes one SBOM per target into `foss-out/` (142) and uploads it as the artifact `FOSS` (143), runs the audit (145) |
-| the SBOMs and the notices on the release | `buildAndTest.yml`, step 903.1 | today packs every `*.cdx.json` of `foss-out/` (the target SBOMs and its AppImage SBOMs) into `lattice_<version>_sbom.zip` itself and puts it, with `THIRD-PARTY-NOTICES.md`, among the release's downloads; once Lattice calls Legattice 1.0.0, that step is `release-files` with `--include` for the AppImage SBOMs (2.4) |
+| notices, gate, audit | `foss-compliance.yml` (called as `foss-compliance-release`), steps 135a–145 | downloads the scan's results (135a), compares the additions (135c, output `changed`), regenerates the notices from them (138a) and uploads them as the artifact `release-notices` (138b), runs the gate (140), runs the audit (145) |
+| the AppImage check | `buildAndTest.yml`, steps 391a–392, Linux legs | checks the built AppImage with `appimage` (docs/notices.md, 8) and uploads its SBOM |
+| the SBOMs and the notices on the release | `buildAndTest.yml`, job `release-gate`, steps 963–966 | `release-files` with `--include` for the AppImage SBOMs (2.4) writes the SBOM archive and the notices on every build; step 903.1 copies them among a release's downloads |
 | the pull request | `buildAndTest.yml`, job `notices-to-dev`, step 954 | only when 135c found a change: copies the additions to `foss/`, commits them with the notices (`THIRD-PARTY-NOTICES.md`, `foss/notices.json` and its `embedded` file) to `foss-notices-<sha>`, opens the pull request (into `dev` for a tag) unless one of that branch exists, and explains the repository setting when GitHub refuses |
 | a release with changed additions | `buildAndTest.yml`, job `release-gate` | is not published; the maintainer merges the pull request and builds a new tag |
 
-Lattice calls the commands through a small wrapper, `scripts/foss/foss.mjs`, which runs Legattice from
-a checkout of it (`legattice-tool`). The wrapper holds no licence logic of its own: everything it does
-is a Legattice command, as Legattice asks of every product
+Lattice calls the commands directly, `node legattice-tool/src/scan/cli.mjs <command> --product .`, from
+a checkout of Legattice (`legattice-tool`). Lattice holds no licence logic of its own and no wrapper: it
+keeps its settings and the calls, as Legattice asks of every product
 ([LGT-REQ-11](requirements.md#requirements-on-a-product-that-uses-legattice-the-client)).

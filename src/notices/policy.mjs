@@ -38,6 +38,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { CATEGORY_RANK, evaluateExpression, formatExpression, parseExpression, splitLeafKey } from './expression.mjs';
+import { readJson } from '../shared.mjs';
 
 /** The licence types `types` in policy.json may use, copyleft first. */
 export const LICENCE_TYPES = Object.freeze(['strong-copyleft', 'weak-copyleft', 'permissive', 'public-domain']);
@@ -133,7 +134,7 @@ export function validatePolicy(policy) {
  * @returns {object}
  */
 export function loadPolicy(file) {
-    return validatePolicy(JSON.parse(fs.readFileSync(file, 'utf8')));
+    return validatePolicy(readJson(file));
 }
 // loadPolicy END **********************************************
 

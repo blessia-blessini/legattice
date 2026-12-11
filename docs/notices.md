@@ -310,7 +310,8 @@ and the list file:
 | `intro` | a list of paragraphs under the heading: what the bundle carries, where the copyright files are, the written offer for the source code — the product's own words |
 | `platforms` | the `cargo.targets` labels the packages ship on; default: all of them |
 | `linkage` | `shared-library` (default), `separate-program` or `linked`; which part of the policy applies |
-| `packages[]` in the list | `package` and `source` (the Debian package and its source package), `license` (an SPDX expression) are required; `note` and `platforms` (a subset of the section's) are optional. Other fields are left alone, so the product can keep, for example, the hash of each copyright file there for its own checks |
+| `packages[]` in the list | `package` and `source` (the Debian package and its source package), `license` (an SPDX expression) are required; `note`, `platforms` (a subset of the section's) and `copyrightSha256` (the SHA-256 of the package's Debian copyright file, which the AppImage check (8) requires) are optional. Other fields are left alone |
+| `own`, `generated` in the list | only for the AppImage check (8): path globs of the product's own files and of the files its build writes |
 
 Each package is judged with the product's policy as `debian:<package>@*`: the version changes with the
 build image, so a policy clarification or exception for it uses version `"*"`. The notices get the
@@ -598,26 +599,28 @@ check them first), when an included file is missing, not JSON or not CycloneDX (
 ## 7. The vulnerability audit
 
 The `audit` command sorts the known vulnerabilities of the product's packages by what they mean for a
-release. It reads the reports of two tools the **product** runs — Legattice runs neither — and the
-product's `notices.json` (what ships):
+release. It runs two tools on the lock files of the product's settings and reads the product's
+`notices.json` (what ships):
 
-- `npm audit --json --package-lock-only` (npm; GitHub's advisory database), in the product's folder;
-- `cargo audit --json --file Cargo.lock` (Cargo; the RustSec database; needs
-  [cargo-audit](https://github.com/rustsec/rustsec/tree/main/cargo-audit) installed).
+- `npm audit --json --package-lock-only` (npm; GitHub's advisory database), in the folder of the npm lock file;
+- `cargo audit --json --file <Cargo.lock>` (Cargo; the RustSec database; needs
+  [cargo-audit](https://github.com/rustsec/rustsec/tree/main/cargo-audit) installed), once per Cargo.lock of
+  the settings' cargo manifests (beside the manifest, or in the nearest folder above it).
 
 ```sh
-npm audit --json --package-lock-only > npm-audit.json
-cargo audit --json --file Cargo.lock > cargo-audit.json
-node ../legattice/src/scan/cli.mjs audit --product . --npm-report npm-audit.json --cargo-report cargo-audit.json
+node ../legattice/src/scan/cli.mjs audit --product .
 ```
 
-Both tools exit with 1 when they find something; their report is still the file they wrote.
+Both tools exit with 1 when they find something; what they printed is still the report. Each run has a
+limit of 10 minutes (cargo audit first fetches the RustSec database); a run stopped at the limit or by a
+signal is not audited, even with partial output. A product that runs the tools itself can give their
+reports instead (`--npm-report`, `--cargo-report`): then Legattice runs neither.
 
 | Option | What |
 |---|---|
 | `--product P` | the product's folder (required) |
 | `--config F` | its settings file; default `P/foss/notices-config.json` |
-| `--npm-report F`, `--cargo-report F` | the tools' JSON reports; one is expected for each package manager of the settings (`npm`, `cargo`) |
+| `--npm-report F`, `--cargo-report F` | the tools' JSON reports, when the product ran them; with either, one is expected for each package manager of the settings (`npm`, `cargo`). Without both, Legattice runs the tools |
 | `--block` | for a release: fail on what blocks (below); without it, the command only reports |
 | `--today D` | the day exceptions are compared with (`YYYY-MM-DD`); default today |
 
@@ -630,7 +633,7 @@ Every finding gets one status:
 | `development` | a vulnerability in a version that does not ship (a development tool) | no |
 | `informational` | a RustSec warning: unmaintained, unsound, yanked | no |
 
-A report that is missing or not JSON (the tool did not run) is **not audited**; with `--block` that
+A report that is missing or not JSON (the tool did not run, or not to its end) is **not audited**; with `--block` that
 fails too, since nothing was checked. Each blocking finding and each missing report is an
 annotation (`Vulnerable shipped component`, `Vulnerability audit incomplete`): an error with
 `--block`, a warning without. The job summary gets a section **Legattice vulnerability audit** with
@@ -649,3 +652,52 @@ every finding.
 for npm the `GHSA-…` id only (npm audit reports no aliases). From the day after `expires` the
 finding blocks again. An exception that matches no shipped finding any more is reported as unused,
 to be removed.
+
+## 8. The check of a built Linux AppImage
+
+A Linux AppImage carries libraries of the Ubuntu system it was built on, which no lock file lists. The
+product lists them (2.4); the `appimage` command checks, on the Ubuntu machine that built the AppImage,
+that the AppImage carries nothing else, and writes its SBOM with the exact package versions:
+
+```sh
+./demo.AppImage --appimage-extract          # unpacks into squashfs-root/
+node ../legattice/src/scan/cli.mjs appimage --product . --appimage demo.AppImage \
+  --unpacked squashfs-root --target linux-x64 --out-dir sbom
+```
+
+| Option | What |
+|---|---|
+| `--product P` | the product's folder (required) |
+| `--appimage F` | the AppImage file: its runtime is read from it |
+| `--unpacked D` | the same AppImage, unpacked |
+| `--target L` | the target label (`cargo.targets`) it was built for: a Linux triple on x86_64 or aarch64, one of the system packages' `platforms` |
+| `--out-dir O` | where the SBOM goes: `O/<name>-<L>-appimage.cdx.json` |
+| `--config F`, `--version V` | as for `sbom` (6) |
+
+It needs the settings' `systemPackages` (2.4) with, in the list file, `copyrightSha256` for every package
+and the globs `own` and `generated`, and the settings' `extraComponents` (2.2) with the AppImage's
+bundler parts:
+
+```json
+{ "name": "AppImage runtime", "…": "…", "appImage": { "runtimeCommit": "fedfad5" } },
+{ "name": "AppRun", "…": "…", "appImage": { "files": ["AppRun.wrapped"] } }
+```
+
+Exactly one component names `runtimeCommit`: the type2-runtime commit whose build recipe was reviewed.
+Globs: `*` within a path segment, `**` across segments.
+
+Every file of the unpacked AppImage must be one of:
+
+- a licence file: `usr/share/doc/<package>/copyright` or `usr/share/common-licenses/<name>`;
+- the product's own (`own`) or written by its build (`generated`);
+- a bundler part (`appImage.files`);
+- a file of a listed package (`dpkg -S`, of the AppImage's architecture; a library under `usr/lib/` by
+  name in the system's library directories, symlinks followed to the real file), which brought its
+  copyright folder.
+
+And for each copyright folder the AppImage carries: the package is listed for this target, its copyright
+file has the listed hash, every `/usr/share/common-licenses/` text that file names is carried too, and its
+policy result in `notices.json` passes. The runtime must name the reviewed type2-runtime commit. A
+package listed but absent, or a bundler part absent, is a warning. Each problem is an error annotation
+(`AppImage check`); the SBOM — one component per package carried, `pkg:deb/ubuntu/<package>@<version>?arch=…`,
+the listed licence, the Ubuntu source archive — is written first, then the run fails on any problem.

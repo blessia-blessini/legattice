@@ -61,6 +61,10 @@ export function purlFor(c) {
         const ns = scope ? `${encodeURIComponent(scope)}/` : '';
         return `pkg:npm/${ns}${encodeURIComponent(name)}@${encodeURIComponent(c.version)}`;
     }
+    if (c.ecosystem === 'debian' && c.version !== '*') {
+        const arch = c.arch ? `?arch=${encodeURIComponent(c.arch)}` : '';
+        return `pkg:deb/${encodeURIComponent(c.distribution ?? 'debian')}/${encodeURIComponent(c.name)}@${encodeURIComponent(c.version)}${arch}`;
+    }
     return null;
 }
 // purlFor END *************************************************

@@ -46,6 +46,7 @@ import { normalizeText } from './licence-texts.mjs';
 import { ADDITIONS_FORMAT } from '../ledger/additions.mjs';
 import { canonicalLeafKey, splitLeafKey } from './expression.mjs';
 import { classifyLeaf } from './policy.mjs';
+import { isText, readJson } from '../shared.mjs';
 
 /** Where a product keeps the file by default, relative to its root. */
 export const ADDITIONS_FILE = 'foss/notice-additions.json';
@@ -63,7 +64,6 @@ const SHA1_RE = /^[0-9a-f]{40}$/;
 const PACKAGE_PATH_RE = /^(?!.*(?:^|\/)\.{1,2}(?:\/|$))[^\\/:]+(?:\/[^\\/:]+)*$/;
 /** Ranges of one file at most this many lines apart are quoted as one span. */
 export const MAX_MERGE_GAP = 10;
-const isText = (v) => typeof v === 'string' && v.trim() !== '';
 
 
 //**************************************************************
@@ -124,7 +124,7 @@ export function validateAdditions(data) {
  */
 export function loadAdditions(file) {
     if (!fs.existsSync(file)) return null;
-    return validateAdditions(JSON.parse(fs.readFileSync(file, 'utf8')));
+    return validateAdditions(readJson(file));
 }
 // loadAdditions END *******************************************
 
