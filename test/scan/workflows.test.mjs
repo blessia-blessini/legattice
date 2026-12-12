@@ -29,6 +29,7 @@
 // Legattice's code from the commit of the workflow the product called.
 
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, it } from 'node:test';
@@ -203,3 +204,50 @@ describe('self-scan.yml publishes the release (LGT-REQ-26)', () => {
         assert.doesNotMatch(yaml, /--draft/);
     });
 });
+
+//**************************************************************
+// shell scripts of the workflows
+//**************************************************************
+// Each block "run: |" of every workflow and of action.yml, cut out by its
+// indentation, must parse as bash ("bash -n" reads it and runs nothing). The
+// text tests above match pieces of a script; this catches a script that is
+// broken as a whole (an unclosed quote or `$(`, a pasted fragment).
+const runBlocks = (yaml) => {
+    const blocks = [];
+    const lines = yaml.split('\n');
+    for (let i = 0; i < lines.length; i++) {
+        const m = /^(\s*)(?:- )?run: \|\s*$/.exec(lines[i]);
+        if (!m) continue;
+        const body = [];
+        let indent = null;
+        for (i++; i < lines.length; i++) {
+            const line = lines[i];
+            if (line.trim() === '') { body.push(''); continue; }
+            const lead = /^\s*/.exec(line)[0].length;
+            if (indent === null) indent = lead;
+            if (lead < indent || lead <= m[1].length) { i--; break; }
+            body.push(line.slice(indent));
+        }
+        blocks.push(body.join('\n'));
+    }
+    return blocks;
+};
+const hasBash = spawnSync('bash', ['-c', 'true']).status === 0;
+
+describe('workflow shell scripts', () => {
+    const files = [
+        ...fs.readdirSync(path.join(ROOT, '.github', 'workflows')).map((f) => path.join('.github', 'workflows', f)),
+        'action.yml',
+    ];
+    for (const file of files) {
+        it(`every "run: |" block of ${file} parses as bash`, { skip: !hasBash && 'bash not found' }, () => {
+            const blocks = runBlocks(read(file));
+            if (file.endsWith('release.yml')) assert.ok(blocks.length >= 3, 'run blocks of release.yml not found');
+            blocks.forEach((script, n) => {
+                const r = spawnSync('bash', ['-n'], { input: script, encoding: 'utf8' });
+                assert.equal(r.status, 0, `${file}, run block ${n + 1}: ${r.stderr}`);
+            });
+        });
+    }
+});
+// shell scripts of the workflows END *************************

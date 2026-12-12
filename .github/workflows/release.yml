@@ -170,81 +170,11 @@ jobs:
         PREV_SHA=$(git rev-parse -q --verify "refs/tags/$MAJOR^{commit}" || true)
         PREV_TAG=""
         if [ -n "$PREV_SHA" ]; then
-          PREV_TAG=$(git tag --points-at "$PREV_SHA" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+        git config user.name "Blessia Blessini"
-        git config user.email "273819958+blessia-blessini@users.noreply.github.com"
-        if [ -z "$TAG_SHA" ]; then
-          git tag -a "$TAG" -m "Legattice $VERSION" "$GITHUB_SHA"
-          timeout 120 git push origin "refs/tags/$TAG"
-        fi
-        git tag -f -a "$MAJOR" -m "Legattice $VERSION" "$GITHUB_SHA"
-        timeout 120 git push -f origin "refs/tags/$MAJOR"
-        timeout 60 gh workflow run self-scan.yml --ref "$TAG"
-        {
-          echo "### Released: $TAG, and $MAJOR moved to it (${GITHUB_SHA:0:7})"
-          echo
-          echo "The self-scan of $TAG runs now and publishes the release when it passes:"
-          echo "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/workflows/self-scan.yml"
-          echo
-          echo "## What to do now — cheat sheet"
-          echo
-          echo "Nothing, if the self-scan passes. To withdraw $TAG (PowerShell 7 or bash, in the folder of the Legattice clone):"
-          echo
-          echo '```'
-          if [ -n "$PREV_TAG" ]; then
-            echo "git fetch --tags --force origin &&"
-            echo "git tag -f -a $MAJOR $PREV_TAG^{commit} -m \"Legattice ${PREV_TAG#v}\" &&"
-            echo "git push -f origin $MAJOR"
-          else
-            echo "git push origin --delete refs/tags/$MAJOR"
-          fi
-          echo "gh release delete $TAG --yes --repo $GITHUB_REPOSITORY"
-          echo "git push origin --delete refs/tags/$TAG"
-          echo '```'
-          echo
-          echo "The line \"gh release delete\" says \"release not found\" when the self-scan made no release yet: that is fine, the next line removes the tag."
-          echo
-          echo "Then fix the fault on main with a new version: it is released the same way."
-        } >> "$GITHUB_STEP_SUMMARY"
- | sort -V | tail -n 1 || true)
+          PREV_TAG=$(git tag --points-at "$PREV_SHA" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)
         fi
         if [ "$PREV_TAG" = "$TAG" ]; then
           # a re-run: the major tag was moved here already; withdraw to the release before
-          PREV_TAG=$(git tag -l "$MAJOR.*" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+        git config user.name "Blessia Blessini"
-        git config user.email "273819958+blessia-blessini@users.noreply.github.com"
-        if [ -z "$TAG_SHA" ]; then
-          git tag -a "$TAG" -m "Legattice $VERSION" "$GITHUB_SHA"
-          timeout 120 git push origin "refs/tags/$TAG"
-        fi
-        git tag -f -a "$MAJOR" -m "Legattice $VERSION" "$GITHUB_SHA"
-        timeout 120 git push -f origin "refs/tags/$MAJOR"
-        timeout 60 gh workflow run self-scan.yml --ref "$TAG"
-        {
-          echo "### Released: $TAG, and $MAJOR moved to it (${GITHUB_SHA:0:7})"
-          echo
-          echo "The self-scan of $TAG runs now and publishes the release when it passes:"
-          echo "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/workflows/self-scan.yml"
-          echo
-          echo "## What to do now — cheat sheet"
-          echo
-          echo "Nothing, if the self-scan passes. To withdraw $TAG (PowerShell 7 or bash, in the folder of the Legattice clone):"
-          echo
-          echo '```'
-          if [ -n "$PREV_TAG" ]; then
-            echo "git fetch --tags --force origin &&"
-            echo "git tag -f -a $MAJOR $PREV_TAG^{commit} -m \"Legattice ${PREV_TAG#v}\" &&"
-            echo "git push -f origin $MAJOR"
-          else
-            echo "git push origin --delete refs/tags/$MAJOR"
-          fi
-          echo "gh release delete $TAG --yes --repo $GITHUB_REPOSITORY"
-          echo "git push origin --delete refs/tags/$TAG"
-          echo '```'
-          echo
-          echo "The line \"gh release delete\" says \"release not found\" when the self-scan made no release yet: that is fine, the next line removes the tag."
-          echo
-          echo "Then fix the fault on main with a new version: it is released the same way."
-        } >> "$GITHUB_STEP_SUMMARY"
- | grep -vx "$TAG" | sort -V | tail -n 1 || true)
+          PREV_TAG=$(git tag -l "$MAJOR.*" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | grep -vx "$TAG" | sort -V | tail -n 1 || true)
         fi
         git config user.name "Blessia Blessini"
         git config user.email "273819958+blessia-blessini@users.noreply.github.com"
