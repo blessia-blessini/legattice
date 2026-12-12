@@ -83,14 +83,8 @@ jobs:
       run: |
         set -euo pipefail
         # X.Y.Z, and the same in package.json, package-lock.json and its root
-        # package entry; on a fault the script prints the reason on stderr and
-        # fails. Only stdout is the version: a Node warning never gets into it.
-        ERR=$(mktemp)
-        if ! VERSION=$(node .github/scripts/release-version.mjs 2> "$ERR"); then
-          echo "::error::$(tr '\n' ' ' < "$ERR")"
-          exit 1
-        fi
-        rm -f "$ERR"
+        # package entry; on a fault VERSION holds the error annotation
+        VERSION=$(node .github/scripts/release-version.mjs) || { echo "$VERSION"; exit 1; }
         RELEASE=true
         # Without --exit-code, ls-remote fails only on an error (network, time-out),
         # which then fails this step; no output means the tag does not exist.

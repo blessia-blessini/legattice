@@ -53,6 +53,9 @@ const steps = (yaml) => yaml.split(/\n {4}- (?=[a-z_-]+:)/).slice(1);
 const keyLine = (key, value) => new RegExp(`(?:^|\\n)\\s*${key}: ${value}[ \\t]*(?:#.*)?(?:\\n|$)`);
 
 /** Every file a product reads to learn how to call Legattice. */
+// the one call that reads and checks Legattice's own version in a workflow
+const VERSION_CALL = 'VERSION=$(node .github/scripts/release-version.mjs) || { echo "$VERSION"; exit 1; }';
+
 const CALLER_DOCS = [
     ['README.md'],
     ['docs', 'agents.md'], ['docs', 'ledger.md'], ['docs', 'notices.md'],
@@ -157,10 +160,12 @@ describe('release.yml (LGT-REQ-26)', () => {
         assert.match(job('approve'), /if: needs\.plan\.outputs\.release == 'true'/);
     });
 
-    it('takes the version from stdout of release-version.mjs, its reason from stderr, and fails when it fails', () => {
-        const plan = job('plan');
-        assert.match(plan, /if ! VERSION=\$\(node \.github\/scripts\/release-version\.mjs 2> "\$ERR"\); then\n\s+echo "::error::\$\(tr '\\n' ' ' < "\$ERR"\)"\n\s+exit 1/);
-        assert.doesNotMatch(plan, /release-version\.mjs 2>&1/);
+    it('takes the version from release-version.mjs, the one version check of every workflow', () => {
+        for (const file of ['release.yml', 'self-scan.yml']) {
+            const yaml = read('.github', 'workflows', file);
+            assert.ok(yaml.includes(VERSION_CALL), `${file} does not call release-version.mjs`);
+            assert.doesNotMatch(yaml, /require\('\.\/package\.json'\)\.version|release-version\.mjs 2>/, `${file} reads the version its own way`);
+        }
     });
 
     it('tags v<version>, moves the major tag, and starts the self-scan of the tag', () => {

@@ -26,6 +26,7 @@
 // END OF NOTE
 
 
+import { annotation } from '../../src/scan/store.mjs';
 import { isMainModule, readJson } from '../../src/shared.mjs';
 
 //**************************************************************
@@ -64,14 +65,17 @@ export function checkReleaseVersion(pkg, lock) {
 // main
 //**************************************************************
 /**
- * Command line: reads package.json and package-lock.json in the current folder,
- * prints the version, or prints the reason to stderr and exits with 1.
+ * Command line: reads package.json and package-lock.json in the current folder
+ * and prints the version on stdout - or, on a fault, a GitHub error annotation
+ * with the reason on stdout and exits with 1. The one call in every workflow:
+ *   VERSION=$(node .github/scripts/release-version.mjs) || { echo "$VERSION"; exit 1; }
+ * Only stdout is captured, so a Node warning on stderr never gets into it.
  */
 function main() {
     try {
         process.stdout.write(checkReleaseVersion(readJson('package.json'), readJson('package-lock.json')));
     } catch (err) {
-        process.stderr.write(`${err.message}\n`);
+        process.stdout.write(`${annotation('error', 'release-version', err.message)}\n`);
         process.exitCode = 1;
     }
 }

@@ -78,7 +78,7 @@ describe('checkReleaseVersion (release.yml step 120)', () => {
         }
     });
 
-    it('as a command: prints the version, or the reason with exit code 1', () => {
+    it('as a command: prints the version, or an error annotation with exit code 1', () => {
         const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'release-version-'));
         try {
             const run = (pkg, lck) => {
@@ -91,11 +91,10 @@ describe('checkReleaseVersion (release.yml step 120)', () => {
             assert.equal(ok.stdout, '2.0.1');
             const bad = run('{"version":"2.0.1"}', '{"version":"2.0.0"}');
             assert.equal(bad.status, 1);
-            assert.equal(bad.stdout, '');
-            assert.match(bad.stderr, /package-lock\.json says "2\.0\.0"/);
+            assert.match(bad.stdout, /^::error title=release-version::package\.json says "2\.0\.1", package-lock\.json says "2\.0\.0"/);
             const broken = run('{ not json', '{}');
             assert.equal(broken.status, 1);
-            assert.notEqual(broken.stderr, '');
+            assert.match(broken.stdout, /^::error title=release-version::/);
         } finally {
             fs.rmSync(dir, { recursive: true, force: true });
         }

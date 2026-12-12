@@ -115,7 +115,9 @@ jobs:
         TAG: ${{ github.ref_name }}
       run: |
         set -euo pipefail
-        VERSION=$(node -p "require('./package.json').version")
+        # X.Y.Z, and the same in package.json, package-lock.json and its root
+        # package entry; on a fault VERSION holds the error annotation
+        VERSION=$(node .github/scripts/release-version.mjs) || { echo "$VERSION"; exit 1; }
         if [ "$IS_TAG" = "true" ] && [ "v$VERSION" != "$TAG" ]; then
           echo "::error::tag $TAG but package.json says $VERSION: set the version before tagging"
           exit 1
