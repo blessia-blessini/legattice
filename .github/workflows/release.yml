@@ -1,0 +1,190 @@
+# LEGAL NOTE:
+# LEGATTICE (tm) - FOSS scans and the ledger of what they leave open
+# Copyright (C) 2026 Owner of blessini.com (a.k.a Blessia)
+# email: blessia AT blessini.com
+# Dual-licensed: AGPL-3.0-or-later (notice below) or a commercial licence,
+# see README.md, section LICENSING.
+# LEGATTICE is a trademark of the owner of blessini.com. Neither licence grants
+# any right to the name; see README.md, section TRADEMARKS.
+#
+# GNU AFFERO GENERAL PUBLIC LICENSE V3 NOTICE:
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU Affero General Public License as
+# published by the Free Software Foundation, either version 3 of the
+# License, or (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU Affero General Public License for more details.
+#
+# You should have received a copy of the GNU Affero General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
+#
+# See LICENSE file in GitHub root folder of the repository.
+# END OF NOTE
+
+################################################################
+# RELEASE (LGT-REQ-26)
+#   A push to main whose package.json names a version that has no
+#   tag yet releases that version, after one approval click:
+#     plan    -- new version? (package.json = package-lock.json, no
+#                tag v<version> yet); the tests and the notices check
+#     approve -- waits in the environment "release" for the
+#                maintainer's click (GitHub: Settings -> Environments)
+#     tag     -- tags the commit v<version>, moves the major tag
+#                (v1) to it and starts the self-scan of the tag; the
+#                self-scan publishes the release with its files
+#                (self-scan.yml, job release-files)
+#   A push that keeps the version releases nothing (plan only).
+#   Tags pushed with the run's token start no workflow by GitHub's
+#   rule, except workflow_dispatch: so the self-scan is started by
+#   "gh workflow run", not by the tag push.
+#   A bad release is withdrawn by moving the major tag back: the
+#   summary of job tag ends with that cheat sheet.
+################################################################
+name: Release
+
+permissions:
+  contents: read
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# One release at a time; a second push waits and then finds its tag.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      release: ${{ steps.plan.outputs.release }}
+      version: ${{ steps.plan.outputs.version }}
+    steps:
+    - name: 100. Checkout (the pushed commit)
+      uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+    - name: 110. Install Node
+      uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+      with:
+        node-version: '24'
+
+    - name: 120. A new version to release?
+      id: plan
+      shell: bash
+      run: |
+        set -euo pipefail
+        VERSION=$(node -p "require('./package.json').version")
+        LOCK=$(node -p "require('./package-lock.json').version")
+        if [ "$VERSION" != "$LOCK" ]; then
+          echo "::error::package.json says $VERSION, package-lock.json says $LOCK: set both"
+          exit 1
+        fi
+        if ! printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+          echo "::error::version $VERSION is not X.Y.Z"
+          exit 1
+        fi
+        RELEASE=true
+        if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+          RELEASE=false
+          echo "### Not on main ($GITHUB_REF_NAME): nothing to release" >> "$GITHUB_STEP_SUMMARY"
+        elif timeout 60 git ls-remote --exit-code --tags origin "refs/tags/v$VERSION" > /dev/null; then
+          RELEASE=false
+          echo "### v$VERSION is released already: nothing to release" >> "$GITHUB_STEP_SUMMARY"
+        else
+          echo "### v$VERSION is new: waiting for the approval in environment \"release\"" >> "$GITHUB_STEP_SUMMARY"
+        fi
+        echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+        echo "release=$RELEASE" >> "$GITHUB_OUTPUT"
+
+    # Only for a release: what the self-scan would refuse later fails here,
+    # before anyone is asked to approve.
+    - name: 130. Tests and notices check
+      if: steps.plan.outputs.release == 'true'
+      shell: bash
+      run: |
+        set -euo pipefail
+        node --test
+        node src/scan/cli.mjs notices --product . --check
+
+  approve:
+    needs: plan
+    if: needs.plan.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # The click: the environment's required reviewer approves this job.
+    # GitHub lets a job wait at most 30 days; after that it fails.
+    environment: release
+    steps:
+    - name: 200. Approved
+      run: echo "Approved - Legattice ${{ needs.plan.outputs.version }}"
+
+  tag:
+    needs: [plan, approve]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write   # push the tags
+      actions: write    # start the self-scan of the tag
+    steps:
+    - name: 300. Checkout (the approved commit, with its tags)
+      uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      with:
+        fetch-depth: 0
+
+    # The tagger is the repository owner's public no-reply identity, as on
+    # every commit of this repository, never a bot.
+    - name: 310. Tag v<version>, move the major tag, start the self-scan
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        VERSION: ${{ needs.plan.outputs.version }}
+      run: |
+        set -euo pipefail
+        TAG="v$VERSION"
+        MAJOR="v${VERSION%%.*}"
+        if timeout 60 git ls-remote --exit-code --tags origin "refs/tags/$TAG" > /dev/null; then
+          echo "### $TAG was released meanwhile: nothing to do" >> "$GITHUB_STEP_SUMMARY"
+          exit 0
+        fi
+        PREV_SHA=$(git rev-parse -q --verify "refs/tags/$MAJOR^{commit}" || true)
+        PREV_TAG=""
+        if [ -n "$PREV_SHA" ]; then
+          PREV_TAG=$(git tag --points-at "$PREV_SHA" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)
+        fi
+        git config user.name "Blessia Blessini"
+        git config user.email "273819958+blessia-blessini@users.noreply.github.com"
+        git tag -a "$TAG" -m "Legattice $VERSION" "$GITHUB_SHA"
+        git tag -f -a "$MAJOR" -m "Legattice $VERSION" "$GITHUB_SHA"
+        timeout 120 git push origin "refs/tags/$TAG"
+        timeout 120 git push -f origin "refs/tags/$MAJOR"
+        timeout 60 gh workflow run self-scan.yml --ref "$TAG"
+        {
+          echo "### Released: $TAG, and $MAJOR moved to it (${GITHUB_SHA:0:7})"
+          echo
+          echo "The self-scan of $TAG runs now and publishes the release when it passes:"
+          echo "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/workflows/self-scan.yml"
+          echo
+          echo "## What to do now — cheat sheet"
+          echo
+          echo "Nothing, if the self-scan passes. To withdraw $TAG (PowerShell 7 or bash, in the folder of the Legattice clone):"
+          echo
+          echo '```'
+          if [ -n "$PREV_TAG" ]; then
+            echo "git fetch --tags --force origin &&"
+            echo "git tag -f -a $MAJOR $PREV_TAG^{commit} -m \"Legattice ${PREV_TAG#v}\" &&"
+            echo "git push -f origin $MAJOR &&"
+            echo "gh release delete $TAG --cleanup-tag --yes --repo $GITHUB_REPOSITORY"
+          else
+            echo "gh release delete $TAG --cleanup-tag --yes --repo $GITHUB_REPOSITORY"
+          fi
+          echo '```'
+          echo
+          echo "Then fix the fault on main with a new version: it is released the same way."
+        } >> "$GITHUB_STEP_SUMMARY"

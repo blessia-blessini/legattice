@@ -129,3 +129,57 @@ describe('Legattice\'s own notices (BL-14)', () => {
         assert.ok(steps(read('.github', 'workflows', 'test.yml')).some((s) => s.includes('notices --product . --check')));
     });
 });
+
+
+describe('release.yml (LGT-REQ-26)', () => {
+    const yaml = read('.github', 'workflows', 'release.yml');
+    const job = (name) => yaml.split(/\n {2}(?=[a-z_-]+:\n)/).find((j) => j.startsWith(`${name}:`));
+
+    it('runs on a push to main', () => {
+        assert.match(yaml, /\non:\n {2}push:\n {4}branches: \[main\]\n/);
+    });
+
+    it('asks for the approval in environment "release" before anything is tagged', () => {
+        assert.match(job('approve'), keyLine('environment', 'release'));
+        assert.match(job('tag'), keyLine('needs', '\\[plan, approve\\]'));
+        assert.doesNotMatch(job('plan'), /git tag|git push/);
+    });
+
+    it('releases only a version that has no tag yet, after the tests', () => {
+        const plan = job('plan');
+        assert.match(plan, /git ls-remote --exit-code --tags origin "refs\/tags\/v\$VERSION"/);
+        assert.match(plan, /node --test/);
+        assert.match(plan, /notices --product \. --check/);
+        assert.match(job('approve'), /if: needs\.plan\.outputs\.release == 'true'/);
+    });
+
+    it('tags v<version>, moves the major tag, and starts the self-scan of the tag', () => {
+        const tag = job('tag');
+        assert.match(tag, /git tag -a "\$TAG"/);
+        assert.match(tag, /git tag -f -a "\$MAJOR"/);
+        assert.match(tag, /MAJOR="v\$\{VERSION%%\.\*\}"/);
+        assert.match(tag, /gh workflow run self-scan\.yml --ref "\$TAG"/);
+    });
+
+    it('tags as the repository owner, never as a bot', () => {
+        assert.match(job('tag'), /git config user\.name "Blessia Blessini"/);
+        assert.doesNotMatch(yaml, /github-actions\[bot\]/);
+    });
+
+    it('ends its summary with the cheat sheet to withdraw the release', () => {
+        assert.match(job('tag'), /What to do now — cheat sheet/);
+        assert.match(job('tag'), /gh release delete \$TAG --cleanup-tag/);
+    });
+
+    it('has a time limit on every job', () => {
+        for (const name of ['plan', 'approve', 'tag']) assert.match(job(name), /timeout-minutes: \d+/);
+    });
+});
+
+describe('self-scan.yml publishes the release (LGT-REQ-26)', () => {
+    it('creates a published release, not a draft', () => {
+        const yaml = read('.github', 'workflows', 'self-scan.yml');
+        assert.match(yaml, /gh release create "\$TAG"/);
+        assert.doesNotMatch(yaml, /--draft/);
+    });
+});

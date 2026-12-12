@@ -42,6 +42,7 @@ Three things, each usable on its own:
 | LGT-REQ-23 | The `compare-additions` command tells whether a scan's `notice-additions.json` adds what the product's committed one adds, by content (not by `source` or key order); it names the topics new, gone or changed and writes the GitHub output `changed`. It does not fail on a difference ([notices.md, 4.4](notices.md#44-has-a-scan-changed-them)). |
 | LGT-REQ-24 | The `release-files` command writes what a product's release attaches, in one step: `<name>_<version>_sbom.zip` with one SBOM per target (as LGT-REQ-21) and every CycloneDX file the product names (`--include`, e.g. its bundle's system packages), and a copy of the notices. The same inputs give the same bytes (LGT-REQ-09). Legattice attaches nothing itself; the product's release job uploads the files ([notices.md, 6.1](notices.md#61-the-release-files-everything-a-release-attaches-in-one-step)). |
 | LGT-REQ-25 | The `appimage` command checks a built Linux AppImage, on the Ubuntu machine that built it, against the product's system packages (LGT-REQ-18): every file is the product's own, written by its build, a bundler part the extra components name, or a file of a listed package that brought its copyright folder; every carried package is listed for that target with an unchanged copyright file and a passing policy result, and the licence texts its copyright file names are carried; the runtime is the reviewed type2-runtime commit. It writes the AppImage's SBOM with the exact package versions, then fails on any problem ([notices.md, 8](notices.md#8-the-check-of-a-built-linux-appimage)). |
+| LGT-REQ-26 | A push to `main` whose `package.json` names a version that has no tag yet releases that version after one approval by the maintainer (GitHub environment `release`): the tests and the notices check pass first; then the commit is tagged `v<version>`, the major tag (`v1`) is moved to it, and the self-scan of the tag publishes the release with its files. A push that keeps the version releases nothing. The run's summary says how to withdraw the release ([Versions](#versions)). |
 
 ### Requirements on a product that uses Legattice (the client)
 
@@ -143,34 +144,34 @@ Inside a called scan, every job checks out Legattice's code at `job.workflow_sha
 called tag named when the run started; the notices action runs from the copy GitHub fetched for
 the tag. A tag moved during a run changes nothing in a running job, nor in a re-run of a called scan.
 
-**Releasing** (the maintainer; PowerShell 7 or bash, in the folder of the Legattice clone; shown for
-`1.0.0`, for a later release replace each `1.0.0`). First set `version` in `package.json` and
-`package-lock.json` to `1.0.0` on `main`; the self-scan refuses a tag that names another version.
-Then:
+**Releasing** (LGT-REQ-26). Set `version` in `package.json` and `package-lock.json` (both, e.g.
+`1.1.2`) in the change itself and push it to `main`. The workflow `release.yml` then:
 
-```sh
-git switch main &&
-git pull --ff-only &&
-git tag -a v1.0.0 -m "Legattice 1.0.0" &&
-git tag -f -a v1 -m "Legattice 1.0.0" &&
-git push origin v1.0.0 &&
-git push -f origin v1
-```
+1. **plan** — finds that `v1.1.2` has no tag yet, and runs the tests and the notices check;
+2. **approve** — waits for the maintainer's click: the run shows **Review deployments**; tick
+   `release` and **Approve and deploy** (GitHub waits at most 30 days);
+3. **tag** — tags the commit `v1.1.2`, moves `v1` to it, and starts the self-scan of `v1.1.2`.
 
-Pushing `v1.0.0` starts the self-scan of that commit (`self-scan.yml` runs on every tag `v*.*.*`;
-moving `v1` does not start a second one). When the scan passes, its job `release-files` makes a
-**draft release** of the tag and attaches Legattice's release files, made by the `release-files` command: `THIRD-PARTY-NOTICES.md`
-and `legattice_1.0.0_sbom.zip` with the SBOM `legattice-all.cdx.json` (with the ledger's decisions). A scan with an
-undecided topic fails (`block_at: low`) and makes no release: decide the topics, then **Re-run failed
-jobs**.
+When the scan passes, its job `release-files` **publishes** the release with Legattice's release
+files, made by the `release-files` command: `THIRD-PARTY-NOTICES.md` and `legattice_1.1.2_sbom.zip`
+with the SBOM `legattice-all.cdx.json` (with the ledger's decisions). A scan with an undecided topic
+fails (`block_at: low`) and publishes nothing: decide the topics, then **Re-run failed jobs**. A push
+that keeps the version releases nothing.
 
-Then publish the draft, also on GitHub Marketplace: the cheat sheet at the end of the self-scan's
-summary links it. **Edit**, tick **Publish this Action to the GitHub Marketplace**, choose a category,
-and **Publish release** (once, before the first release: accept the Marketplace Developer Agreement;
+A tag pushed with the run's own token starts no workflow (GitHub's rule); `release.yml` therefore
+starts the self-scan itself (`workflow_dispatch`). A tag pushed by a person still starts it as before.
+
+**Withdrawing a bad release**: the summary of the job `tag` ends with a cheat sheet that moves `v1`
+back to the previous release and deletes the bad one — every product's next run gets the good
+version again. The commit stays on `main`; the fix comes as the next version, released the same way.
+GitHub's *immutable releases* must stay off for this (it is off).
+
+**On GitHub Marketplace** (optional): a release made by a run is not listed there by itself. To list
+a version, open its release, **Edit**, tick **Publish this Action to the GitHub Marketplace**, and
+**Update release** (once, before the first listing: accept the Marketplace Developer Agreement;
 GitHub asks for two-factor authentication). Marketplace lists the notices action at the repository
 root; `scan.yml` is a reusable workflow, which it does not list, so the action's page (the README)
-shows how to call the scan too. A release published before the scan finished gets the files attached
-all the same.
+shows how to call the scan too. Products do not depend on the listing: they call `@v1`.
 
 Should tags ever be protected by a ruleset, protect `v*.*.*` against force-pushes, not `v*`, or
 moving `v1` is refused after `v1.0.0` is already pushed.
