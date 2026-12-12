@@ -64,6 +64,18 @@ describe('checkReleaseVersion (release.yml step 120)', () => {
         assert.throws(() => checkReleaseVersion({ version: '1.2.3' }, { packages: { '': { version: '1.2.3' } } }),
             /package-lock\.json says none/);
         assert.throws(() => checkReleaseVersion({ version: '1.2.3' }, { version: '1.2.2' }), /root package: none/);
+        assert.throws(() => checkReleaseVersion({ version: '1.2.3' }, { version: '1.2.3', packages: { '': {} } }),
+            /root package: none/);
+        for (const root of [false, 0, '', null]) {
+            assert.throws(() => checkReleaseVersion({ version: '1.2.3' }, { version: '1.2.3', packages: { '': root } }),
+                /root package/);
+        }
+    });
+
+    it('rejects JSON that is not an object', () => {
+        for (const [pkg, lck] of [[null, {}], ['1.2.3', {}], [[], {}], [{ version: '1.2.3' }, null], [{ version: '1.2.3' }, '1.2.3']]) {
+            assert.throws(() => checkReleaseVersion(pkg, lck), Error);
+        }
     });
 
     it('as a command: prints the version, or the reason with exit code 1', () => {

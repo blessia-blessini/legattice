@@ -26,9 +26,7 @@
 // END OF NOTE
 
 
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { isMainModule, readJson } from '../../src/shared.mjs';
 
 //**************************************************************
 // checkReleaseVersion
@@ -45,15 +43,17 @@ import { fileURLToPath } from 'node:url';
 export function checkReleaseVersion(pkg, lock) {
     const version = pkg?.version;
     const lockVersion = lock?.version;
-    const root = lock?.packages?.[''];
-    const rootVersion = root ? root.version : undefined;
+    const packages = lock?.packages;
+    const hasRoot = packages !== null && typeof packages === 'object' && Object.hasOwn(packages, '');
+    const root = hasRoot ? packages[''] : undefined;
+    const rootVersion = root?.version;
     const shown = (v) => (v === undefined ? 'none' : JSON.stringify(v));
     if (typeof version !== 'string' || !/^[0-9]+\.[0-9]+\.[0-9]+$/.test(version)) {
         throw new Error(`package.json version ${shown(version)} is not X.Y.Z`);
     }
-    if (lockVersion !== version || (root && rootVersion !== version)) {
+    if (lockVersion !== version || (hasRoot && rootVersion !== version)) {
         throw new Error(`package.json says ${shown(version)}, package-lock.json says ${shown(lockVersion)} `
-            + `(root package: ${root ? shown(rootVersion) : 'none'}): set all`);
+            + `(root package: ${hasRoot ? shown(rootVersion) : 'none'}): set all`);
     }
     return version;
 }
@@ -69,8 +69,7 @@ export function checkReleaseVersion(pkg, lock) {
  */
 function main() {
     try {
-        const read = (f) => JSON.parse(fs.readFileSync(f, 'utf8'));
-        process.stdout.write(checkReleaseVersion(read('package.json'), read('package-lock.json')));
+        process.stdout.write(checkReleaseVersion(readJson('package.json'), readJson('package-lock.json')));
     } catch (err) {
         process.stderr.write(`${err.message}\n`);
         process.exitCode = 1;
@@ -79,4 +78,4 @@ function main() {
 // main END ****************************************************
 
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();
+if (isMainModule(import.meta.url)) main();

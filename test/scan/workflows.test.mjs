@@ -157,8 +157,10 @@ describe('release.yml (LGT-REQ-26)', () => {
         assert.match(job('approve'), /if: needs\.plan\.outputs\.release == 'true'/);
     });
 
-    it('takes the version from release-version.mjs and fails when it fails', () => {
-        assert.match(job('plan'), /if ! VERSION=\$\(node \.github\/scripts\/release-version\.mjs 2>&1\); then\n\s+echo "::error::\$VERSION"\n\s+exit 1/);
+    it('takes the version from stdout of release-version.mjs, its reason from stderr, and fails when it fails', () => {
+        const plan = job('plan');
+        assert.match(plan, /if ! VERSION=\$\(node \.github\/scripts\/release-version\.mjs 2> "\$ERR"\); then\n\s+echo "::error::\$\(tr '\\n' ' ' < "\$ERR"\)"\n\s+exit 1/);
+        assert.doesNotMatch(plan, /release-version\.mjs 2>&1/);
     });
 
     it('tags v<version>, moves the major tag, and starts the self-scan of the tag', () => {
@@ -213,41 +215,49 @@ describe('self-scan.yml publishes the release (LGT-REQ-26)', () => {
 //**************************************************************
 /**
  * The shell scripts of a workflow or action file: the value of every key
- * `run:`, one line (`run: cmd`) or a block scalar (`|` or `>`, with chomping
- * `-`/`+`, an indentation digit, a comment). A block ends at the first line not
- * indented deeper than its key. Lines inside the block scalar of any other key
- * (a multi-line `description:`, an input `script: |`) are skipped, and so is a
- * line starting with `run:` inside a script: neither is a key of the file.
- * A folded block (`>`) is joined with spaces, as YAML folds it.
+ * `run` (plain, "run" or 'run'). Supported YAML, which is all the files here
+ * use: a one-line value (`run: cmd`), a plain value on the next lines
+ * (`run:` then a deeper indented `cmd`), and a block scalar (`|` or `>`, with
+ * chomping `-`/`+`, an indentation digit, a comment). A block ends at the first
+ * line not indented deeper than its key. Lines inside the block scalar of any
+ * other key (a multi-line `description:`, an input `script: |`) are skipped,
+ * and so is a line starting with `run:` inside a script: neither is a key.
+ * A folded block (`>`) has its lines joined with one space, as YAML folds them.
+ * Not supported: flow style (`{ run: cmd }`) - the test refuses it.
  */
 function runScripts(yaml) {
     const scripts = [];
     const lines = yaml.split('\n');
     const BLOCK = /^[|>][-+0-9]*\s*(?:#.*)?$/;
     for (let i = 0; i < lines.length; i++) {
-        const m = /^(\s*(?:- )?)([A-Za-z0-9_-]+):(?:\s+(.*))?$/.exec(lines[i]);
+        const m = /^(\s*(?:- )?)(?:"([^"]+)"|'([^']+)'|([A-Za-z0-9_-]+)):(?:\s+(.*))?$/.exec(lines[i]);
         if (!m) continue;
-        const [, lead, key, rest = ''] = m;
+        const [, lead, dq, sq, plain, rest = ''] = m;
+        const key = dq ?? sq ?? plain;
         const value = rest.trim();
         const isBlock = BLOCK.test(value);
-        if (!isBlock) {
-            if (key === 'run' && value !== '') scripts.push(value);
+        if (!isBlock && value !== '') {
+            if (key === 'run') scripts.push(value);
             continue;
         }
         const keyColumn = lead.length;
         const body = [];
         let indent = null;
-        for (i++; i < lines.length; i++) {
-            const line = lines[i];
+        let j = i + 1;
+        for (; j < lines.length; j++) {
+            const line = lines[j];
             if (line.trim() === '') { body.push(''); continue; }
             const col = /^\s*/.exec(line)[0].length;
-            if (col <= keyColumn) { i--; break; }
+            if (col <= keyColumn) break;
             if (indent === null) indent = col;
             body.push(line.slice(Math.min(indent, col)));
         }
+        // a key without a value on its line opens a map (env:, with:) unless it is run
+        if (!isBlock && key !== 'run') continue;
+        i = j - 1;
         if (key !== 'run') continue;
         while (body.length && body[body.length - 1] === '') body.pop();
-        scripts.push(value.startsWith('>') ? body.join(' ').replace(/ {2,}/g, ' ') : body.join('\n'));
+        scripts.push(isBlock && value.startsWith('|') ? body.join('\n') : body.join(' '));
     }
     return scripts;
 }
@@ -284,10 +294,13 @@ describe('workflow shell scripts', () => {
             '        X',
             '    - runner: x',
             '      run: >',
-            '        echo',
-            '        b',
+            '        echo  "a  b"',
+            '        c',
+            '    - "run":',
+            '        echo next line',
+            "    - 'run': echo quoted",
         ].join('\n');
-        assert.deepEqual(runScripts(yaml), ['cat <<X\nrun: text in the script\nX', 'echo b']);
+        assert.deepEqual(runScripts(yaml), ['cat <<X\nrun: text in the script\nX', 'echo  "a  b" c', 'echo next line', 'echo quoted']);
     });
 
     for (const file of ACTION_FILES) {
@@ -296,6 +309,7 @@ describe('workflow shell scripts', () => {
             const yaml = read(file);
             const scripts = runScripts(yaml);
             if (/^\s*steps:/m.test(yaml)) assert.ok(scripts.length > 0, `${file}: steps, but no script cut out`);
+            assert.doesNotMatch(yaml, /\{[^}\n]*\brun\s*:/, `${file}: run: in flow style ({ run: ... }) is not read by runScripts`);
             scripts.forEach((script, n) => {
                 const r = spawnSync('bash', ['-n'], { input: script, encoding: 'utf8' });
                 assert.equal(r.status, 0, `${file}, script ${n + 1}: ${r.stderr}`);

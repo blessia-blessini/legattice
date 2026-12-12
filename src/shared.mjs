@@ -32,6 +32,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 //**************************************************************
 // isText
@@ -52,6 +53,27 @@ export const isText = (v) => typeof v === 'string' && v.trim() !== '';
  */
 export const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
 // readJson END ************************************************
+
+
+//**************************************************************
+// isMainModule
+//**************************************************************
+/**
+ * True when the module at `moduleUrl` (its `import.meta.url`) is the script
+ * node was started with. Both paths are compared after resolving links and the
+ * spelling of the path (real path), so a symlink or a drive letter in another
+ * case still counts as the same file.
+ * @param {string} moduleUrl
+ * @returns {boolean}
+ */
+export function isMainModule(moduleUrl) {
+    if (!process.argv[1]) return false;
+    const real = (p) => {
+        try { return fs.realpathSync.native(p); } catch { return path.resolve(p); }
+    };
+    return real(process.argv[1]) === real(fileURLToPath(moduleUrl));
+}
+// isMainModule END ********************************************
 
 
 //**************************************************************

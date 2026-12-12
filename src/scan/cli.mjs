@@ -234,7 +234,7 @@ import { escapeInline, renderNoticesSummary } from '../notices/render.mjs';
 import { additionsDifference, loadAdditions } from '../notices/apply-additions.mjs';
 import { SEVERITIES } from '../topics/licence-classes.mjs';
 import { FORMAT, openTopics } from '../topics/topics.mjs';
-import { readJson, writeJson, writeText } from '../shared.mjs';
+import { isMainModule, readJson, writeJson, writeText } from '../shared.mjs';
 
 /** Topic rows per section in the job summary; topics.md has them all. */
 const SUMMARY_TOPIC_ROWS = 25;
@@ -1478,7 +1478,7 @@ export async function main(argv, {
 // main END ****************************************************
 
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMainModule(import.meta.url)) {
     main(process.argv.slice(2)).catch((e) => {
         console.error(annotation('error', 'Legattice', e instanceof UsageError || e instanceof BlockedError ? e.message : e.stack));
         process.exitCode = 1;
