@@ -43,6 +43,7 @@
 //**************************************************************
 
 import { escapeInline } from './render.mjs';
+import { isText } from '../shared.mjs';
 
 export const ADVISORY_ID_RE = /^(GHSA(-[23456789cfghjmpqrvwx]{4}){3}|RUSTSEC-\d{4}-\d{4}|CVE-\d{4}-\d{4,})$/;
 export const AUDIT_ECOSYSTEMS = Object.freeze(['npm', 'cargo']);
@@ -135,7 +136,7 @@ export function validateAdvisoryExceptions(data, file) {
     if (!Array.isArray(data?.exceptions)) throw new Error(`${file}: "exceptions" must be a list`);
     for (const e of data.exceptions) {
         if (!AUDIT_ECOSYSTEMS.includes(e?.ecosystem) || typeof e.package !== 'string' || !e.package
-            || !ADVISORY_ID_RE.test(e.advisory ?? '') || typeof e.reason !== 'string' || !e.reason.trim()
+            || !ADVISORY_ID_RE.test(e.advisory ?? '') || !isText(e.reason)
             || !/^\d{4}-\d{2}-\d{2}$/.test(e.expires ?? '')) {
             throw new Error(`${file}: exception ${JSON.stringify(e)} needs ecosystem (npm | cargo), package, advisory (GHSA-…, RUSTSEC-…, CVE-…), reason, expires (YYYY-MM-DD)`);
         }

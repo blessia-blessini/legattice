@@ -684,7 +684,7 @@ bundler parts:
 ```
 
 Exactly one component names `runtimeCommit`: the type2-runtime commit whose build recipe was reviewed.
-Globs: `*` within a path segment, `**` across segments.
+Globs: `*` within a path segment, `?` one character within it, `**` across segments.
 
 Every file of the unpacked AppImage must be one of:
 
