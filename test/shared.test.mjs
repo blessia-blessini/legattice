@@ -81,6 +81,7 @@ describe('LEGATTICE_ROOT', () => {
     it('is the folder with package.json, src/ and test/', () => {
         assert.equal(readJson(path.join(LEGATTICE_ROOT, 'package.json')).name, 'legattice');
         assert.ok(fs.existsSync(path.join(LEGATTICE_ROOT, 'src', 'shared.mjs')));
+        assert.ok(fs.existsSync(path.join(LEGATTICE_ROOT, 'test', 'shared.test.mjs')));
     });
 });
 
