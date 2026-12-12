@@ -157,6 +157,13 @@ describe('release.yml (LGT-REQ-26)', () => {
         assert.match(job('approve'), /if: needs\.plan\.outputs\.release == 'true'/);
     });
 
+    it('checks the version in package.json, package-lock.json and its root package entry', () => {
+        const plan = job('plan');
+        assert.match(plan, /read -r VERSION LOCK LOCK_ROOT/);
+        assert.match(plan, /\(l\.packages \|\| \{\}\)\[''\]\?\.version/);
+        assert.match(plan, /\[ "\$VERSION" != "\$LOCK" \] \|\| \{ \[ "\$LOCK_ROOT" != "-" \] && \[ "\$VERSION" != "\$LOCK_ROOT" \]; \}/);
+    });
+
     it('tags v<version>, moves the major tag, and starts the self-scan of the tag', () => {
         const tag = job('tag');
         assert.match(tag, /git tag -a "\$TAG"/);
@@ -182,14 +189,13 @@ describe('release.yml (LGT-REQ-26)', () => {
         const tag = job('tag');
         assert.match(tag, /\$TAG exists on another commit/);
         assert.match(tag, /if \[ -z "\$TAG_SHA" \]; then\n\s+git tag -a "\$TAG"/);
-        assert.match(tag, /if \[ "\$PREV_TAG" = "\$TAG" \]; then/);
+        assert.match(tag, /if \[ "\$PREV_TAG" = "\$TAG" \]; then\n.*\n\s+PREV_TAG=\$\(git tag -l "\$MAJOR\.\*" \| newest_release "\$TAG"\)/);
     });
 
     it('passes values into run: through env, never as ${{ }} inside the script', () => {
-        for (const s of steps(yaml)) {
-            const run = s.split(/\n\s+run: \|?/)[1] || '';
-            assert.doesNotMatch(run, /\$\{\{/);
-        }
+        const scripts = runScripts(yaml);
+        assert.ok(scripts.length >= 4, 'scripts of release.yml not found');
+        for (const script of scripts) assert.doesNotMatch(script, /\$\{\{/);
     });
 
     it('has a time limit on every job', () => {
@@ -206,48 +212,68 @@ describe('self-scan.yml publishes the release (LGT-REQ-26)', () => {
 });
 
 //**************************************************************
-// shell scripts of the workflows
+// runScripts
 //**************************************************************
-// Each block "run: |" of every workflow and of action.yml, cut out by its
-// indentation, must parse as bash ("bash -n" reads it and runs nothing). The
-// text tests above match pieces of a script; this catches a script that is
-// broken as a whole (an unclosed quote or `$(`, a pasted fragment).
-const runBlocks = (yaml) => {
-    const blocks = [];
+/**
+ * The shell scripts of a workflow or action file: the value of every `run:`
+ * key, a one-line `run: cmd` or a block `run: |` (also `|-`, `|+`, with a
+ * comment). A block ends at the first line not indented deeper than the key
+ * `run` itself, so a sibling key after it (`env:`) is never read as script.
+ */
+function runScripts(yaml) {
+    const scripts = [];
     const lines = yaml.split('\n');
     for (let i = 0; i < lines.length; i++) {
-        const m = /^(\s*)(?:- )?run: \|\s*$/.exec(lines[i]);
+        const m = /^(\s*(?:- )?)run:(.*)$/.exec(lines[i]);
         if (!m) continue;
+        const value = m[2].trim();
+        if (!/^\|[-+]?\s*(?:#.*)?$/.test(value)) {
+            scripts.push(value);
+            continue;
+        }
+        const keyColumn = m[1].length;
         const body = [];
         let indent = null;
         for (i++; i < lines.length; i++) {
             const line = lines[i];
             if (line.trim() === '') { body.push(''); continue; }
             const lead = /^\s*/.exec(line)[0].length;
+            if (lead <= keyColumn) { i--; break; }
             if (indent === null) indent = lead;
-            if (lead < indent || lead <= m[1].length) { i--; break; }
-            body.push(line.slice(indent));
+            body.push(line.slice(Math.min(indent, lead)));
         }
-        blocks.push(body.join('\n'));
+        scripts.push(body.join('\n'));
     }
-    return blocks;
-};
+    return scripts;
+}
+// runScripts END **********************************************
+
+
 const hasBash = spawnSync('bash', ['-c', 'true']).status === 0;
+const ACTION_FILES = [
+    ...fs.readdirSync(path.join(ROOT, '.github', 'workflows')).map((f) => path.join('.github', 'workflows', f)),
+    'action.yml',
+    ...fs.readdirSync(path.join(ROOT, '.github', 'actions')).map((d) => path.join('.github', 'actions', d, 'action.yml'))
+        .filter((f) => fs.existsSync(path.join(ROOT, f))),
+];
 
 describe('workflow shell scripts', () => {
-    const files = [
-        ...fs.readdirSync(path.join(ROOT, '.github', 'workflows')).map((f) => path.join('.github', 'workflows', f)),
-        'action.yml',
-    ];
-    for (const file of files) {
-        it(`every "run: |" block of ${file} parses as bash`, { skip: !hasBash && 'bash not found' }, () => {
-            const blocks = runBlocks(read(file));
-            if (file.endsWith('release.yml')) assert.ok(blocks.length >= 3, 'run blocks of release.yml not found');
-            blocks.forEach((script, n) => {
+    it('cuts scripts by the column of the key run, not of the step', () => {
+        const yaml = '    - run: |\n        echo a\n      env:\n        X: 1\n    - name: b\n      run: echo b\n';
+        assert.deepEqual(runScripts(yaml), ['echo a', 'echo b']);
+    });
+
+    for (const file of ACTION_FILES) {
+        // on CI a missing bash fails the test; only a developer machine may skip it
+        it(`every script of ${file} parses as bash`, { skip: !hasBash && !process.env.CI && 'bash not found' }, () => {
+            const yaml = read(file);
+            const scripts = runScripts(yaml);
+            const runKeys = (yaml.match(/^\s*(?:- )?run:/gm) || []).length;
+            assert.equal(scripts.length, runKeys, `${file}: ${runKeys} run keys, ${scripts.length} scripts cut out`);
+            scripts.forEach((script, n) => {
                 const r = spawnSync('bash', ['-n'], { input: script, encoding: 'utf8' });
-                assert.equal(r.status, 0, `${file}, run block ${n + 1}: ${r.stderr}`);
+                assert.equal(r.status, 0, `${file}, script ${n + 1}: ${r.stderr}`);
             });
         });
     }
 });
-// shell scripts of the workflows END *************************

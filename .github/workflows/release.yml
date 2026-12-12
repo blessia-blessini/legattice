@@ -82,10 +82,10 @@ jobs:
       shell: bash
       run: |
         set -euo pipefail
-        VERSION=$(node -p "require('./package.json').version")
-        LOCK=$(node -p "require('./package-lock.json').version")
-        LOCK_ROOT=$(node -p "(require('./package-lock.json').packages || {})[''] ?.version ?? ''")
-        if [ "$VERSION" != "$LOCK" ] || { [ -n "$LOCK_ROOT" ] && [ "$VERSION" != "$LOCK_ROOT" ]; }; then
+        # one read of both files: package.json version, lockfile version, lockfile
+        # root package version ("-" when the lockfile has no root package entry)
+        read -r VERSION LOCK LOCK_ROOT <<< "$(node -p "const l = require('./package-lock.json'); [require('./package.json').version, l.version, (l.packages || {})['']?.version ?? '-'].join(' ')")"
+        if [ "$VERSION" != "$LOCK" ] || { [ "$LOCK_ROOT" != "-" ] && [ "$VERSION" != "$LOCK_ROOT" ]; }; then
           echo "::error::package.json says $VERSION, package-lock.json says $LOCK (root package: ${LOCK_ROOT:-none}): set all"
           exit 1
         fi
@@ -161,20 +161,22 @@ jobs:
         # an ls-remote error fails the step. A tag on THIS commit is a re-run after
         # a partial failure: the major tag and the self-scan are done again.
         REMOTE=$(timeout 60 git ls-remote --tags origin "refs/tags/$TAG" "refs/tags/$TAG^{}")
-        TAG_SHA=$(printf '%s\n' "$REMOTE" | awk -v r="refs/tags/$TAG^{}" '$2 == r { print $1 }')
-        [ -n "$TAG_SHA" ] || TAG_SHA=$(printf '%s\n' "$REMOTE" | awk -v r="refs/tags/$TAG" '$2 == r { print $1 }')
+        # an annotated tag answers twice: the tag object, and its commit as "^{}"
+        TAG_SHA=$(printf '%s\n' "$REMOTE" | awk -v t="refs/tags/$TAG" '$2 == t "^{}" { p = $1 } $2 == t { u = $1 } END { print (p != "" ? p : u) }')
         if [ -n "$TAG_SHA" ] && [ "$TAG_SHA" != "$GITHUB_SHA" ]; then
           echo "::error::$TAG exists on another commit ($TAG_SHA): set a new version"
           exit 1
         fi
+        # newest_release [EXCEPT]: the newest vX.Y.Z of the tag names on stdin
+        newest_release() { grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | grep -vx "${1:-}" | sort -V | tail -n 1 || true; }
         PREV_SHA=$(git rev-parse -q --verify "refs/tags/$MAJOR^{commit}" || true)
         PREV_TAG=""
         if [ -n "$PREV_SHA" ]; then
-          PREV_TAG=$(git tag --points-at "$PREV_SHA" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)
+          PREV_TAG=$(git tag --points-at "$PREV_SHA" | newest_release)
         fi
         if [ "$PREV_TAG" = "$TAG" ]; then
           # a re-run: the major tag was moved here already; withdraw to the release before
-          PREV_TAG=$(git tag -l "$MAJOR.*" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | grep -vx "$TAG" | sort -V | tail -n 1 || true)
+          PREV_TAG=$(git tag -l "$MAJOR.*" | newest_release "$TAG")
         fi
         git config user.name "Blessia Blessini"
         git config user.email "273819958+blessia-blessini@users.noreply.github.com"
