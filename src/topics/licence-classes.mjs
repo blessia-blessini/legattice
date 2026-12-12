@@ -32,6 +32,8 @@
 // in the ledger, never this table's.
 //**************************************************************
 
+import { baseId } from './spdx.mjs';
+
 /** Classes, most demanding first, with the severity of a topic about them. */
 export const CLASSES = Object.freeze({
     restricted: { severity: 'high', label: 'restricted (non-commercial, no-derivatives, proprietary, source-available)' },
@@ -60,7 +62,7 @@ const RULES = [
 //**************************************************************
 /** The class of one licence id (an SPDX id or a LicenseRef, exception ignored). */
 export function licenceClass(leaf) {
-    const id = String(leaf).split(/\s+WITH\s+/i)[0].trim().toUpperCase();
+    const id = baseId(String(leaf));
     for (const [cls, re] of RULES) {
         if (re.test(id)) return cls;
     }

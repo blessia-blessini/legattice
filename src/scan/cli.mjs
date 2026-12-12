@@ -254,7 +254,7 @@ class StaleError extends BlockedError {
     }
 }
 
-/** --ledger must name an existing folder, not a file. */
+/** A folder option (--ledger by default, --unpacked) must name an existing folder, not a file. */
 function requireFolder(dir, what = 'the ledger folder') {
     if (!fs.statSync(dir, { throwIfNoEntry: false })?.isDirectory()) {
         throw new UsageError(`${dir} is not a folder: give ${what}`);

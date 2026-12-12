@@ -42,6 +42,7 @@
 
 
 import { parseStrict } from '../topics/spdx.mjs';
+import { isText } from '../shared.mjs';
 
 /** Category ranks, best first. A component's category is its worst AND part. */
 export const CATEGORY_RANK = Object.freeze({
@@ -83,7 +84,7 @@ function toNoticeTree(node) {
  * @throws {Error} on an empty or malformed expression
  */
 export function parseExpression(expression) {
-    if (typeof expression !== 'string' || expression.trim() === '') {
+    if (!isText(expression)) {
         throw new Error('empty licence expression');
     }
     try {
