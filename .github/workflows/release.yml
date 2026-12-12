@@ -69,6 +69,8 @@ jobs:
     steps:
     - name: 100. Checkout (the pushed commit)
       uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      with:
+        persist-credentials: false   # plan only reads
 
     - name: 110. Install Node
       uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
@@ -82,8 +84,9 @@ jobs:
         set -euo pipefail
         VERSION=$(node -p "require('./package.json').version")
         LOCK=$(node -p "require('./package-lock.json').version")
-        if [ "$VERSION" != "$LOCK" ]; then
-          echo "::error::package.json says $VERSION, package-lock.json says $LOCK: set both"
+        LOCK_ROOT=$(node -p "(require('./package-lock.json').packages || {})[''] ?.version ?? ''")
+        if [ "$VERSION" != "$LOCK" ] || { [ -n "$LOCK_ROOT" ] && [ "$VERSION" != "$LOCK_ROOT" ]; }; then
+          echo "::error::package.json says $VERSION, package-lock.json says $LOCK (root package: ${LOCK_ROOT:-none}): set all"
           exit 1
         fi
         if ! printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
@@ -91,10 +94,13 @@ jobs:
           exit 1
         fi
         RELEASE=true
+        # Without --exit-code, ls-remote fails only on an error (network, time-out),
+        # which then fails this step; no output means the tag does not exist.
+        EXISTING=$(timeout 60 git ls-remote --tags origin "refs/tags/v$VERSION")
         if [ "$GITHUB_REF" != "refs/heads/main" ]; then
           RELEASE=false
           echo "### Not on main ($GITHUB_REF_NAME): nothing to release" >> "$GITHUB_STEP_SUMMARY"
-        elif timeout 60 git ls-remote --exit-code --tags origin "refs/tags/v$VERSION" > /dev/null; then
+        elif [ -n "$EXISTING" ]; then
           RELEASE=false
           echo "### v$VERSION is released already: nothing to release" >> "$GITHUB_STEP_SUMMARY"
         else
@@ -123,7 +129,9 @@ jobs:
     environment: release
     steps:
     - name: 200. Approved
-      run: echo "Approved - Legattice ${{ needs.plan.outputs.version }}"
+      env:
+        VERSION: ${{ needs.plan.outputs.version }}
+      run: echo "Approved - Legattice $VERSION"
 
   tag:
     needs: [plan, approve]
@@ -149,20 +157,26 @@ jobs:
         set -euo pipefail
         TAG="v$VERSION"
         MAJOR="v${VERSION%%.*}"
-        if timeout 60 git ls-remote --exit-code --tags origin "refs/tags/$TAG" > /dev/null; then
-          echo "### $TAG was released meanwhile: nothing to do" >> "$GITHUB_STEP_SUMMARY"
-          exit 0
+        # The tag's commit on the remote (peeled), empty if there is no such tag;
+        # an ls-remote error fails the step. A tag on THIS commit is a re-run after
+        # a partial failure: the major tag and the self-scan are done again.
+        REMOTE=$(timeout 60 git ls-remote --tags origin "refs/tags/$TAG" "refs/tags/$TAG^{}")
+        TAG_SHA=$(printf '%s\n' "$REMOTE" | awk -v r="refs/tags/$TAG^{}" '$2 == r { print $1 }')
+        [ -n "$TAG_SHA" ] || TAG_SHA=$(printf '%s\n' "$REMOTE" | awk -v r="refs/tags/$TAG" '$2 == r { print $1 }')
+        if [ -n "$TAG_SHA" ] && [ "$TAG_SHA" != "$GITHUB_SHA" ]; then
+          echo "::error::$TAG exists on another commit ($TAG_SHA): set a new version"
+          exit 1
         fi
         PREV_SHA=$(git rev-parse -q --verify "refs/tags/$MAJOR^{commit}" || true)
         PREV_TAG=""
         if [ -n "$PREV_SHA" ]; then
-          PREV_TAG=$(git tag --points-at "$PREV_SHA" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)
-        fi
-        git config user.name "Blessia Blessini"
+          PREV_TAG=$(git tag --points-at "$PREV_SHA" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+        git config user.name "Blessia Blessini"
         git config user.email "273819958+blessia-blessini@users.noreply.github.com"
-        git tag -a "$TAG" -m "Legattice $VERSION" "$GITHUB_SHA"
+        if [ -z "$TAG_SHA" ]; then
+          git tag -a "$TAG" -m "Legattice $VERSION" "$GITHUB_SHA"
+          timeout 120 git push origin "refs/tags/$TAG"
+        fi
         git tag -f -a "$MAJOR" -m "Legattice $VERSION" "$GITHUB_SHA"
-        timeout 120 git push origin "refs/tags/$TAG"
         timeout 120 git push -f origin "refs/tags/$MAJOR"
         timeout 60 gh workflow run self-scan.yml --ref "$TAG"
         {
@@ -179,12 +193,91 @@ jobs:
           if [ -n "$PREV_TAG" ]; then
             echo "git fetch --tags --force origin &&"
             echo "git tag -f -a $MAJOR $PREV_TAG^{commit} -m \"Legattice ${PREV_TAG#v}\" &&"
-            echo "git push -f origin $MAJOR &&"
-            echo "gh release delete $TAG --cleanup-tag --yes --repo $GITHUB_REPOSITORY"
+            echo "git push -f origin $MAJOR"
           else
-            echo "gh release delete $TAG --cleanup-tag --yes --repo $GITHUB_REPOSITORY"
+            echo "git push origin --delete refs/tags/$MAJOR"
           fi
+          echo "gh release delete $TAG --yes --repo $GITHUB_REPOSITORY"
+          echo "git push origin --delete refs/tags/$TAG"
           echo '```'
+          echo
+          echo "The line \"gh release delete\" says \"release not found\" when the self-scan made no release yet: that is fine, the next line removes the tag."
+          echo
+          echo "Then fix the fault on main with a new version: it is released the same way."
+        } >> "$GITHUB_STEP_SUMMARY"
+ | sort -V | tail -n 1 || true)
+        fi
+        if [ "$PREV_TAG" = "$TAG" ]; then
+          # a re-run: the major tag was moved here already; withdraw to the release before
+          PREV_TAG=$(git tag -l "$MAJOR.*" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+        git config user.name "Blessia Blessini"
+        git config user.email "273819958+blessia-blessini@users.noreply.github.com"
+        if [ -z "$TAG_SHA" ]; then
+          git tag -a "$TAG" -m "Legattice $VERSION" "$GITHUB_SHA"
+          timeout 120 git push origin "refs/tags/$TAG"
+        fi
+        git tag -f -a "$MAJOR" -m "Legattice $VERSION" "$GITHUB_SHA"
+        timeout 120 git push -f origin "refs/tags/$MAJOR"
+        timeout 60 gh workflow run self-scan.yml --ref "$TAG"
+        {
+          echo "### Released: $TAG, and $MAJOR moved to it (${GITHUB_SHA:0:7})"
+          echo
+          echo "The self-scan of $TAG runs now and publishes the release when it passes:"
+          echo "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/workflows/self-scan.yml"
+          echo
+          echo "## What to do now — cheat sheet"
+          echo
+          echo "Nothing, if the self-scan passes. To withdraw $TAG (PowerShell 7 or bash, in the folder of the Legattice clone):"
+          echo
+          echo '```'
+          if [ -n "$PREV_TAG" ]; then
+            echo "git fetch --tags --force origin &&"
+            echo "git tag -f -a $MAJOR $PREV_TAG^{commit} -m \"Legattice ${PREV_TAG#v}\" &&"
+            echo "git push -f origin $MAJOR"
+          else
+            echo "git push origin --delete refs/tags/$MAJOR"
+          fi
+          echo "gh release delete $TAG --yes --repo $GITHUB_REPOSITORY"
+          echo "git push origin --delete refs/tags/$TAG"
+          echo '```'
+          echo
+          echo "The line \"gh release delete\" says \"release not found\" when the self-scan made no release yet: that is fine, the next line removes the tag."
+          echo
+          echo "Then fix the fault on main with a new version: it is released the same way."
+        } >> "$GITHUB_STEP_SUMMARY"
+ | grep -vx "$TAG" | sort -V | tail -n 1 || true)
+        fi
+        git config user.name "Blessia Blessini"
+        git config user.email "273819958+blessia-blessini@users.noreply.github.com"
+        if [ -z "$TAG_SHA" ]; then
+          git tag -a "$TAG" -m "Legattice $VERSION" "$GITHUB_SHA"
+          timeout 120 git push origin "refs/tags/$TAG"
+        fi
+        git tag -f -a "$MAJOR" -m "Legattice $VERSION" "$GITHUB_SHA"
+        timeout 120 git push -f origin "refs/tags/$MAJOR"
+        timeout 60 gh workflow run self-scan.yml --ref "$TAG"
+        {
+          echo "### Released: $TAG, and $MAJOR moved to it (${GITHUB_SHA:0:7})"
+          echo
+          echo "The self-scan of $TAG runs now and publishes the release when it passes:"
+          echo "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/workflows/self-scan.yml"
+          echo
+          echo "## What to do now — cheat sheet"
+          echo
+          echo "Nothing, if the self-scan passes. To withdraw $TAG (PowerShell 7 or bash, in the folder of the Legattice clone):"
+          echo
+          echo '```'
+          if [ -n "$PREV_TAG" ]; then
+            echo "git fetch --tags --force origin &&"
+            echo "git tag -f -a $MAJOR $PREV_TAG^{commit} -m \"Legattice ${PREV_TAG#v}\" &&"
+            echo "git push -f origin $MAJOR"
+          else
+            echo "git push origin --delete refs/tags/$MAJOR"
+          fi
+          echo "gh release delete $TAG --yes --repo $GITHUB_REPOSITORY"
+          echo "git push origin --delete refs/tags/$TAG"
+          echo '```'
+          echo
+          echo "The line \"gh release delete\" says \"release not found\" when the self-scan made no release yet: that is fine, the next line removes the tag."
           echo
           echo "Then fix the fault on main with a new version: it is released the same way."
         } >> "$GITHUB_STEP_SUMMARY"

@@ -159,7 +159,7 @@ A workflow or action call always names a version tag (`@v1`), never `@main`
 | a read-only **deploy key** (public half) | the ledger repository → Settings → Deploy keys | the deep scan |
 | two secrets: the ledger repository's `owner/name` and the deploy key's private half ([section 3](#3-secrets-to-set)) | the product → Settings → Secrets → Actions | the deep scan |
 | `permissions:` `contents: read` and `actions: read` on the calling job (a `permissions:` block sets every scope it does not list to none) | the product's workflow | the deep scan (it checks the product out and reuses earlier results) |
-| nothing | Legattice | — no GitHub environments, no repository variables, nothing installed (section 3's last row is for Legattice's own maintainers, or a fork) |
+| nothing | Legattice | — no GitHub environments, no repository variables, nothing installed (section 3's last row, and the environment `release` that Legattice's own release asks to approve, are for Legattice's own maintainers, or a fork) |
 
 Shallow notices need only the first line. The step-by-step order for the full setup:
 [attaching a product](docs/requirements.md#3-attaching-a-product).

@@ -147,7 +147,10 @@ describe('release.yml (LGT-REQ-26)', () => {
 
     it('releases only a version that has no tag yet, after the tests', () => {
         const plan = job('plan');
-        assert.match(plan, /git ls-remote --exit-code --tags origin "refs\/tags\/v\$VERSION"/);
+        assert.match(plan, /EXISTING=\$\(timeout 60 git ls-remote --tags origin "refs\/tags\/v\$VERSION"\)/);
+        assert.doesNotMatch(yaml, /ls-remote --exit-code/);
+        assert.match(plan, /if \[ "\$GITHUB_REF" != "refs\/heads\/main" \]; then\n\s+RELEASE=false/);
+        assert.match(steps(plan).find((s) => s.startsWith('name: 130.')), /if: steps\.plan\.outputs\.release == 'true'/);
         assert.match(plan, /node --test/);
         assert.match(plan, /notices --product \. --check/);
         assert.match(job('approve'), /if: needs\.plan\.outputs\.release == 'true'/);
@@ -166,9 +169,26 @@ describe('release.yml (LGT-REQ-26)', () => {
         assert.doesNotMatch(yaml, /github-actions\[bot\]/);
     });
 
-    it('ends its summary with the cheat sheet to withdraw the release', () => {
-        assert.match(job('tag'), /What to do now — cheat sheet/);
-        assert.match(job('tag'), /gh release delete \$TAG --cleanup-tag/);
+    it('ends its summary with the cheat sheet to withdraw the release, tag included', () => {
+        const tag = job('tag');
+        assert.match(tag, /What to do now — cheat sheet/);
+        assert.match(tag, /gh release delete \$TAG --yes/);
+        assert.match(tag, /git push origin --delete refs\/tags\/\$TAG/);
+        assert.match(tag, /git push origin --delete refs\/tags\/\$MAJOR/);
+    });
+
+    it('on a re-run, keeps a tag already on this commit and moves the major tag again', () => {
+        const tag = job('tag');
+        assert.match(tag, /\$TAG exists on another commit/);
+        assert.match(tag, /if \[ -z "\$TAG_SHA" \]; then\n\s+git tag -a "\$TAG"/);
+        assert.match(tag, /if \[ "\$PREV_TAG" = "\$TAG" \]; then/);
+    });
+
+    it('passes values into run: through env, never as ${{ }} inside the script', () => {
+        for (const s of steps(yaml)) {
+            const run = s.split(/\n\s+run: \|?/)[1] || '';
+            assert.doesNotMatch(run, /\$\{\{/);
+        }
     });
 
     it('has a time limit on every job', () => {

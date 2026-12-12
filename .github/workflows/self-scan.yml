@@ -95,7 +95,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
-      contents: write   # create the draft release, attach the files
+      contents: write   # publish the release, attach the files
     steps:
     - name: 100. Checkout (the scanned commit)
       uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -145,13 +145,13 @@ jobs:
         VERSION: ${{ steps.files.outputs.version }}
       run: |
         set -euo pipefail
-        if gh release view "$TAG" > /dev/null 2>&1; then
-          gh release upload "$TAG" release-files/* --clobber
-          URL=$(gh release view "$TAG" --json url --jq .url)
+        if timeout 60 gh release view "$TAG" > /dev/null 2>&1; then
+          timeout 300 gh release upload "$TAG" release-files/* --clobber
+          URL=$(timeout 60 gh release view "$TAG" --json url --jq .url)
           STATE="attached to the existing release"
         else
           # gh release create prints the new release's URL.
-          URL=$(gh release create "$TAG" release-files/* --verify-tag \
+          URL=$(timeout 300 gh release create "$TAG" release-files/* --verify-tag \
             --title "Legattice $VERSION" \
             --notes "Legattice $VERSION. Attached: its third-party notices (THIRD-PARTY-NOTICES.md) and its SBOM (CycloneDX, in legattice_${VERSION}_sbom.zip), made by self-scan run ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}.")
           STATE="attached to a new, published release"
