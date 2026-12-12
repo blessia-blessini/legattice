@@ -38,13 +38,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, it, mock } from 'node:test';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 
 import { main } from '../../src/scan/cli.mjs';
+import { LEGATTICE_ROOT } from '../../src/shared.mjs';
 import { AUDIT_TIMEOUT_MS, auditTools, findCargoLock, runAuditTool, runAuditTools } from '../../src/notices/audit-tools.mjs';
 
-const SRC = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'src', 'notices', 'audit-tools.mjs');
+const SRC = path.join(LEGATTICE_ROOT, 'src', 'notices', 'audit-tools.mjs');
 const NPM = { ecosystem: 'npm', label: 'npm audit', file: 'npm audit --json --package-lock-only', args: [], shell: true, cwd: '/repo' };
 const CARGO = { ecosystem: 'cargo', label: 'cargo audit (Cargo.lock)', file: 'cargo', args: ['audit', '--json', '--file', 'Cargo.lock'], shell: false, cwd: '/repo' };
 

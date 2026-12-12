@@ -51,7 +51,6 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 import { licenceClass } from '../topics/licence-classes.mjs';
 import { attachAdditions, loadAdditions } from './apply-additions.mjs';
@@ -63,14 +62,14 @@ import { enrichFromManifest, inventoryFromLockfile } from './npm-inventory.mjs';
 import { COPYLEFT_TYPES, evaluateComponent, licenceTypeMap, loadPolicy, obligationNote, unusedPolicyEntries } from './policy.mjs';
 import { additionText, licenceBody, renderNotices, textKey } from './render.mjs';
 import { collectSystemPackages, renderSystemSection, systemPackagesData, validateSystemPackagesConfig } from './system-packages.mjs';
-import { isText, readJson } from '../shared.mjs';
+import { isText, LEGATTICE_ROOT, readJson } from '../shared.mjs';
 
 export const CONFIG_FORMAT = 1;
 export const DATA_FORMAT = 1;
 /** The settings file a product keeps, relative to its root, unless --config names another. */
 export const CONFIG_FILE = 'foss/notices-config.json';
 /** Legattice's standard licence texts, one <SPDX id>.txt each. */
-export const STANDARD_TEXTS_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'licenses');
+export const STANDARD_TEXTS_DIR = path.join(LEGATTICE_ROOT, 'licenses');
 const DEFAULT_OUTPUT = Object.freeze({ notices: 'THIRD-PARTY-NOTICES.md', data: 'foss/notices.json' });
 /** Licence classes of src/topics/licence-classes.mjs that are licence types of the notices. */
 const CLASS_TYPES = new Set(['strong-copyleft', 'weak-copyleft', 'permissive']);

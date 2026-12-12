@@ -35,7 +35,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 
-import { isText, readJson, writeJson, writeText } from '../src/shared.mjs';
+import { pathToFileURL } from 'node:url';
+
+import { isMainModule, isText, LEGATTICE_ROOT, readJson, writeJson, writeText } from '../src/shared.mjs';
 
 describe('isText', () => {
     it('accepts a string with content and refuses blanks and non-strings', () => {
@@ -71,5 +73,74 @@ describe('readJson, writeText and writeJson', () => {
         assert.throws(() => readJson(path.join(dir, 'missing.json')), /ENOENT/);
         fs.writeFileSync(path.join(dir, 'bad.json'), '{ no');
         assert.throws(() => readJson(path.join(dir, 'bad.json')), SyntaxError);
+    });
+});
+
+
+describe('LEGATTICE_ROOT', () => {
+    it('is the folder with package.json, src/ and test/', () => {
+        assert.equal(readJson(path.join(LEGATTICE_ROOT, 'package.json')).name, 'legattice');
+        assert.ok(fs.existsSync(path.join(LEGATTICE_ROOT, 'src', 'shared.mjs')));
+    });
+});
+
+describe('isMainModule', () => {
+    let dir;
+    let argv1;
+    beforeEach(() => {
+        dir = fs.mkdtempSync(path.join(os.tmpdir(), 'is-main-'));
+        argv1 = process.argv[1];
+    });
+    afterEach(() => {
+        process.argv[1] = argv1;
+        fs.rmSync(dir, { recursive: true, force: true });
+    });
+
+    it('is true for the started script, by absolute or relative path', () => {
+        const file = path.join(dir, 'tool.mjs');
+        fs.writeFileSync(file, '');
+        process.argv[1] = file;
+        assert.equal(isMainModule(pathToFileURL(file).href), true);
+        process.argv[1] = path.relative(process.cwd(), file);
+        assert.equal(isMainModule(pathToFileURL(file).href), true);
+    });
+
+    it('is false for another module, and when no script was started', () => {
+        const file = path.join(dir, 'tool.mjs');
+        const other = path.join(dir, 'other.mjs');
+        fs.writeFileSync(file, '');
+        fs.writeFileSync(other, '');
+        process.argv[1] = file;
+        assert.equal(isMainModule(pathToFileURL(other).href), false);
+        process.argv[1] = undefined;
+        assert.equal(isMainModule(pathToFileURL(file).href), false);
+        process.argv[1] = '';
+        assert.equal(isMainModule(pathToFileURL(file).href), false);
+    });
+
+    it('is true when the script was started through a symlink', (t) => {
+        const file = path.join(dir, 'tool.mjs');
+        const link = path.join(dir, 'link.mjs');
+        fs.writeFileSync(file, '');
+        try {
+            fs.symlinkSync(file, link);
+        } catch {
+            t.skip('symlinks need a privilege on this machine');
+            return;
+        }
+        process.argv[1] = link;
+        assert.equal(isMainModule(pathToFileURL(file).href), true);
+    });
+
+    it('is true with the drive letter in another case (Windows paths only)', (t) => {
+        const file = path.join(dir, 'tool.mjs');
+        fs.writeFileSync(file, '');
+        if (!/^[A-Za-z]:/.test(file)) {
+            t.skip('no drive letter in this path');
+            return;
+        }
+        const flipped = (file[0] === file[0].toLowerCase() ? file[0].toUpperCase() : file[0].toLowerCase()) + file.slice(1);
+        process.argv[1] = flipped;
+        assert.equal(isMainModule(pathToFileURL(file).href), true);
     });
 });

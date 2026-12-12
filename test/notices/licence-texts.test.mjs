@@ -30,16 +30,17 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, it } from 'node:test';
+
+import { STANDARD_TEXTS_DIR } from '../../src/notices/notices.mjs';
 import { each } from './each.mjs';
 import {
     detectLicences, extractCopyrights, authorName, fallbackCopyright, findExhibitB, listLicenceFiles,
     normalizeText, selectTexts, stripTemplateCopyright,
 } from '../../src/notices/licence-texts.mjs';
 
-const LICENSES = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'licenses');
+const LICENSES = STANDARD_TEXTS_DIR;
 const std = (id) => fs.readFileSync(path.join(LICENSES, `${id}.txt`), 'utf8');
 const MIT_OWN = std('MIT').replace('Copyright (c) <year> <copyright holders>', 'Copyright (c) 2019 Jane Doe');
 

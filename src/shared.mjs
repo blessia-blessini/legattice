@@ -35,6 +35,14 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 //**************************************************************
+// LEGATTICE_ROOT
+//**************************************************************
+/** The folder Legattice is in (this file is `src/shared.mjs` in it). */
+export const LEGATTICE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+// LEGATTICE_ROOT END ******************************************
+
+
+//**************************************************************
 // isText
 //**************************************************************
 /** A string with something besides white space in it. */

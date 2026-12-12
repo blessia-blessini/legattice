@@ -33,9 +33,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, it } from 'node:test';
-import { fileURLToPath } from 'node:url';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+import { LEGATTICE_ROOT } from '../../src/shared.mjs';
+
+const ROOT = LEGATTICE_ROOT;
 const read = (file) => fs.readFileSync(path.join(ROOT, file), 'utf8').replace(/\r\n/g, '\n');
 
 /** The documents whose sections are numbered (repository-relative). */

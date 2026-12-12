@@ -35,11 +35,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
-import { fileURLToPath } from 'node:url';
+
+import { LEGATTICE_ROOT } from '../src/shared.mjs';
 
 import { checkReleaseVersion } from '../.github/scripts/release-version.mjs';
 
-const SCRIPT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.github', 'scripts', 'release-version.mjs');
+const SCRIPT = path.join(LEGATTICE_ROOT, '.github', 'scripts', 'release-version.mjs');
 const lock = (version, root) => ({ version, packages: root === undefined ? {} : { '': { version: root } } });
 
 describe('checkReleaseVersion (release.yml step 120)', () => {

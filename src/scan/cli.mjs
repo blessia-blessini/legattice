@@ -234,7 +234,7 @@ import { escapeInline, renderNoticesSummary } from '../notices/render.mjs';
 import { additionsDifference, loadAdditions } from '../notices/apply-additions.mjs';
 import { SEVERITIES } from '../topics/licence-classes.mjs';
 import { FORMAT, openTopics } from '../topics/topics.mjs';
-import { isMainModule, readJson, writeJson, writeText } from '../shared.mjs';
+import { isMainModule, LEGATTICE_ROOT, readJson, writeJson, writeText } from '../shared.mjs';
 
 /** Topic rows per section in the job summary; topics.md has them all. */
 const SUMMARY_TOPIC_ROWS = 25;
@@ -1437,7 +1437,7 @@ export async function main(argv, {
     now = () => new Date().toISOString(),
     github = null,
     download = ghDownload,
-    legatticeDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..'),
+    legatticeDir = LEGATTICE_ROOT,
     cargoMetadata = undefined,
     auditExec = undefined,
     appImageProbes = {},

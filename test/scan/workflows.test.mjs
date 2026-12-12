@@ -33,9 +33,10 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, it } from 'node:test';
-import { fileURLToPath } from 'node:url';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+import { LEGATTICE_ROOT } from '../../src/shared.mjs';
+
+const ROOT = LEGATTICE_ROOT;
 const read = (...parts) => fs.readFileSync(path.join(ROOT, ...parts), 'utf8').replace(/\r\n/g, '\n');
 
 /**
@@ -245,6 +246,9 @@ function runScripts(yaml) {
             if (key === 'run') scripts.push(value);
             continue;
         }
+        // a key without a value on its line opens a map (env:, with:) unless it
+        // is run: its keys are read on the next turns of the loop
+        if (!isBlock && key !== 'run') continue;
         const keyColumn = lead.length;
         const body = [];
         let indent = null;
@@ -257,8 +261,6 @@ function runScripts(yaml) {
             if (indent === null) indent = col;
             body.push(line.slice(Math.min(indent, col)));
         }
-        // a key without a value on its line opens a map (env:, with:) unless it is run
-        if (!isBlock && key !== 'run') continue;
         i = j - 1;
         if (key !== 'run') continue;
         while (body.length && body[body.length - 1] === '') body.pop();
@@ -314,7 +316,7 @@ describe('workflow shell scripts', () => {
             const yaml = read(file);
             const scripts = runScripts(yaml);
             if (/^\s*steps:/m.test(yaml)) assert.ok(scripts.length > 0, `${file}: steps, but no script cut out`);
-            assert.doesNotMatch(yaml, /\{[^}\n]*\brun\s*:/, `${file}: run: in flow style ({ run: ... }) is not read by runScripts`);
+            assert.doesNotMatch(yaml, /\{[^}\n]*(?:\brun|"run"|'run')\s*:/, `${file}: run: in flow style ({ run: ... }) is not read by runScripts`);
             scripts.forEach((script, n) => {
                 const r = spawnSync('bash', ['-n'], { input: script, encoding: 'utf8' });
                 assert.equal(r.status, 0, `${file}, script ${n + 1}: ${r.stderr}`);
